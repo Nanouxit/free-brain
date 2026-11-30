@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cerveau Libre</title>
+  <meta name="description" content="Vide ta tête, l'app trie et te dit quoi faire.">
+  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Cerveau Libre">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true">◐</span> Cerveau Libre</div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="now" role="tab">Maintenant</button>
+      <button class="tab" data-view="matrix" role="tab">Matrice</button>
+      <button class="tab" data-view="list" role="tab">Tout</button>
+      <button class="tab" data-view="settings" role="tab" aria-label="Réglages">Réglages</button>
+    </nav>
+    <span id="syncDot" class="sync-dot" title="Synchronisation désactivée"></span>
+  </header>
+
+  <main id="app">
+    <!-- MAINTENANT -->
+    <section id="view-now" class="view active">
+      <div class="next-card" id="nextCard"></div>
+
+      <div class="context">
+        <div class="ctx-group" role="group" aria-label="Temps disponible">
+          <span class="ctx-label">J'ai</span>
+          <button class="chip" data-avail="15">15 min</button>
+          <button class="chip" data-avail="30">30 min</button>
+          <button class="chip" data-avail="60">1 h</button>
+          <button class="chip" data-avail="120">2 h +</button>
+        </div>
+        <div class="ctx-group" role="group" aria-label="Énergie">
+          <span class="ctx-label">Énergie</span>
+          <button class="chip" data-energy="basse">Basse</button>
+          <button class="chip" data-energy="normale">Normale</button>
+          <button class="chip" data-energy="haute">Haute</button>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>Plan du jour <small>6 tâches max · la plus dure d'abord</small></h2>
+        <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
+      </div>
+      <ol class="plan" id="plan"></ol>
+
+      <div class="section-head" id="quickHead">
+        <h2>Expédie-les <small>moins de 10 min chacune</small></h2>
+      </div>
+      <ul class="tasks" id="quick"></ul>
+    </section>
+
+    <!-- MATRICE -->
+    <section id="view-matrix" class="view">
+      <div class="matrix" id="matrix"></div>
+      <p class="hint">Le classement se met à jour tout seul : une tâche « à planifier » devient « à faire maintenant » quand son échéance approche. Touche une tâche pour la corriger.</p>
+    </section>
+
+    <!-- TOUT -->
+    <section id="view-list" class="view">
+      <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
+      <ul class="tasks" id="allTasks"></ul>
+      <details class="done-box" id="doneBox">
+        <summary>Fait (<span id="doneCount">0</span>)</summary>
+        <ul class="tasks done" id="doneTasks"></ul>
+        <button class="btn ghost danger" id="purgeDone">Effacer les tâches faites</button>
+      </details>
+    </section>
+
+    <!-- RÉGLAGES -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>Tes priorités</h2>
+        <p class="muted">C'est ce qui permet à l'app de juger l'<b>importance</b> à ta place. Poids élevé = domaine prioritaire. Les mots-clés reconnaissent le domaine (sans accents ni majuscules ; préfixe <code>=</code> pour un mot entier).</p>
+        <div id="domains"></div>
+        <div class="row">
+          <button class="btn ghost" id="addDomain">+ Ajouter un domaine</button>
+          <button class="btn ghost" id="resetDomains">Remettre par défaut</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Synchronisation iPhone ⇄ PC <span class="tag">optionnel · gratuit</span></h2>
+        <p class="muted">Tes tâches sont enregistrées dans un fichier de <b>ton</b> dépôt GitHub privé. Voir le guide (README) pour créer le jeton.</p>
+        <label>Ton pseudo GitHub <input id="syncOwner" autocomplete="off" placeholder="ex. nael-younes"></label>
+        <label>Dépôt privé pour les données <input id="syncRepo" autocomplete="off" placeholder="ex. cerveau-libre-data"></label>
+        <label>Jeton d'accès (fine-grained) <input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+        <div class="row">
+          <button class="btn" id="syncNow">Synchroniser maintenant</button>
+          <button class="btn ghost" id="syncOff">Désactiver</button>
+        </div>
+        <p class="status" id="syncStatus"></p>
+      </div>
+
+      <div class="card">
+        <h2>Tri par IA <span class="tag">optionnel</span></h2>
+        <p class="muted">Sans IA, l'app trie avec ses règles (gratuit, hors ligne, à vie). Avec une clé Gemini gratuite, le tri comprend mieux les phrases floues. Si la clé ne marche plus, l'app revient aux règles automatiquement. N'y mets rien de confidentiel : l'offre gratuite de Google peut utiliser les données envoyées.</p>
+        <label class="inline"><input type="checkbox" id="aiOn"> Activer le tri IA</label>
+        <label>Clé API Gemini <input id="aiKey" type="password" autocomplete="off" placeholder="AIza…"></label>
+        <label>Modèle <input id="aiModel" autocomplete="off" placeholder="gemini-flash-latest"></label>
+        <div class="row"><button class="btn ghost" id="aiTest">Tester la clé</button></div>
+        <p class="status" id="aiStatus"></p>
+      </div>
+
+      <div class="card">
+        <h2>Sauvegarde</h2>
+        <div class="row">
+          <button class="btn ghost" id="exportJson">Exporter (.json)</button>
+          <label class="btn ghost file-btn">Importer<input type="file" id="importJson" accept="application/json,.json" hidden></label>
+        </div>
+      </div>
+      <p class="hint center">Cerveau Libre · open source · données stockées sur tes appareils</p>
+    </section>
+  </main>
+
+  <button class="fab" id="fab" aria-label="Vider ma tête">+</button>
+
+  <!-- Feuille : vider sa tête -->
+  <div class="sheet-backdrop" id="dumpSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dumpTitle">
+      <div class="sheet-head">
+        <h2 id="dumpTitle">Vide ta tête</h2>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <p class="muted">Une chose par ligne (ou des phrases). Écris comme tu parles : « réviser CRM pour demain », « payer loyer le 5/12 », « rdv dentiste jeudi à 14h30 », « (30 min) », « urgent », « un jour peut-être »…</p>
+      <textarea id="dumpText" rows="9" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;appeler maman ce week-end&#10;regarder une série un jour peut-être"></textarea>
+      <div class="row between">
+        <button class="btn ghost" id="micBtn" hidden>🎤 Dicter</button>
+        <span class="muted small" id="micHint">Astuce iPhone : touche le micro du clavier pour dicter.</span>
+        <button class="btn primary" id="dumpGo">Trier pour moi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feuille : modifier une tâche -->
+  <div class="sheet-backdrop" id="editSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="sheet-head">
+        <h2 id="editTitle">Tâche</h2>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <label>Intitulé <input id="eTitle"></label>
+      <div class="grid2">
+        <label>Échéance <input id="eDue" type="date"></label>
+        <label>Heure <input id="eTime" type="time"></label>
+        <label>Durée (min) <input id="eDur" type="number" min="1" step="5"></label>
+        <label>Domaine <select id="eDomain"></select></label>
+      </div>
+      <label>Case <select id="eQuad"></select></label>
+      <p class="muted small" id="eWhy"></p>
+      <div class="row between">
+        <button class="btn ghost danger" id="eDelete">Supprimer</button>
+        <button class="btn ghost" id="eIcs">Rappel calendrier</button>
+        <button class="btn primary" id="eSave">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
