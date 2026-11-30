@@ -60,6 +60,7 @@
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
     if (t.durationMin <= 10 && !t.done) pills.push('<span class="pill">rapide</span>');
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
+    if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
     if (opts && opts.frog) pills.unshift('<span class="pill" title="La plus dure en premier (Eat the frog)">🐸 en premier</span>');
     return `<li class="task" data-id="${esc(t.id)}" style="--q:${C.QUADRANTS[q].color}" ${opts && opts.drag ? 'draggable="true"' : ''}>
       <button class="check ${t.done ? 'on' : ''}" data-check="${esc(t.id)}" aria-label="${t.done ? 'Rouvrir' : 'Marquer comme fait'}">${t.done ? '✓' : ''}</button>
@@ -218,10 +219,11 @@
     if (!lines.length) { toast('Écris au moins une chose à faire'); return; }
     const n = now();
     let tasks = lines.map((l) => C.analyze(l, state.profile, n));
+    let viaAI = false;
     const btn = $('#dumpGo');
     if (local.ai.on && local.ai.key) {
       btn.disabled = true; btn.textContent = 'Tri IA…';
-      try { tasks = await aiRefine(tasks, n); }
+      try { tasks = await aiRefine(tasks, n); viaAI = true; }
       catch (e) { toast('IA indisponible : tri par règles utilisé'); console.warn(e); }
       btn.disabled = false; btn.textContent = 'Trier pour moi';
     }
@@ -232,7 +234,7 @@
     const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
     tasks.forEach((t) => counts[C.quadrant(t, state.profile, n)]++);
     show('now');
-    toast(`${tasks.length} tâche${tasks.length > 1 ? 's' : ''} triée${tasks.length > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard`);
+    toast(`${viaAI ? '✨ IA · ' : ''}${tasks.length} tâche${tasks.length > 1 ? 's' : ''} triée${tasks.length > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard`);
   }
 
   // Dictée (Chrome/Edge sur Windows ; sur iPhone le micro du clavier fait le même travail)
