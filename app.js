@@ -72,7 +72,9 @@
   function renderNow() {
     const n = now();
     const pool = active().filter((t) => !skipped.has(t.id));
-    const best = C.nextAction(pool, state.profile, { avail: local.avail, energy: local.energy }, n);
+    // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
+    const planFirst = C.dayPlan(pool, state.profile, n, 6).find((r) => local.energy !== 'basse' || r.task.durationMin <= 15);
+    const best = planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy: local.energy }, n);
     const card = $('#nextCard');
     if (!best) {
       const any = active().length;
@@ -300,15 +302,15 @@
     return JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim());
   }
   async function aiRefine(tasks, n) {
-    const doms = state.profile.domains.map((d) => `- ${d.id} : ${d.name} (importance ${d.weight}/100)`).join('\n');
+    const doms = state.profile.domains.map((d) => `- ${d.id} : ${d.name} (importance ${d.weight}/100) — mots-clés : ${d.keywords.map((k) => k.replace(/^=/, '')).join(', ')}`).join('\n');
     const prompt = `Tu es un assistant de priorisation (matrice d'Eisenhower). Nous sommes le ${n.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} (${C.ymd(n)}).
 Domaines de vie de l'utilisateur, avec leur importance :
 ${doms}
 - autre : Autre (importance 45)
 
 Pour chaque élément ci-dessous, renvoie un tableau JSON d'objets :
-{"i": index, "title": intitulé court et actionnable (commence par un verbe), "due": "YYYY-MM-DD" ou null, "time": "HH:MM" ou null, "durationMin": estimation réaliste en minutes, "domainId": un des identifiants ci-dessus, "importance": 0-100 selon l'enjeu réel pour la personne, "urgent": true si urgent même sans date, "delegate": true si quelqu'un d'autre peut le faire}.
-N'invente pas de date si aucune n'est indiquée ou impliquée. Réponds UNIQUEMENT avec le JSON.
+{"i": index, "title": intitulé court et actionnable (commence par un verbe), "due": "YYYY-MM-DD" ou null, "time": "HH:MM" ou null, "durationMin": estimation réaliste en minutes, "domainId": un des identifiants ci-dessus, "importance": 0-100 selon l'enjeu réel pour la personne, "urgent": true UNIQUEMENT si le texte dit explicitement que c'est urgent ou en retard (urgent, vite, asap, en retard, relance…), sinon false, "delegate": true si quelqu'un d'autre peut le faire}.
+N'invente pas de date si aucune n'est indiquée ou impliquée. Si un mot-clé d'un domaine (prénom, client, cours…) apparaît, utilise ce domaine. Réponds UNIQUEMENT avec le JSON.
 
 Éléments :
 ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;

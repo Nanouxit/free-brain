@@ -268,6 +268,7 @@
     const d = daysLeft(task, now);
     if (d !== null) parts.push(d < 0 ? `en retard de ${-d} j` : d === 0 ? "échéance aujourd'hui" : d === 1 ? 'échéance demain' : `échéance dans ${d} j`);
     else parts.push('pas de date');
+    if ((task.urgBonus || 0) > 0) parts.push('signalé urgent');
     const dom = getDomain(task, profile);
     parts.push(`${dom.name} (poids ${dom.weight})`);
     if (task.impBonus > 0) parts.push('enjeu fort');
