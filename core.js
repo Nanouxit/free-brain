@@ -69,7 +69,9 @@
   // ---------- Découpage du vidage de tête ----------
   function splitDump(text) {
     return String(text || '')
-      .split(/\n|;|(?<=[.!?])\s+(?=[A-ZÀ-Ý0-9])/)
+      .replace(/([.!?])\s+(?=[A-ZÀ-Ý0-9])/g, '$1\n')           // fin de phrase (dictée : dire « point »)
+      .replace(/\s*,?\s+(?:puis|ensuite|et apres|et après)\s+/gi, '\n') // « …puis… », « …ensuite… »
+      .split(/\n|;/)
       .map((l) => l.replace(/^\s*(?:[-*•–—]|\d+[.)]|\[ ?\])\s*/, '').replace(/[.\s]+$/, '').trim())
       .filter((l) => l.length >= 2);
   }
@@ -90,8 +92,9 @@
     };
 
     if (/\b(aujourd'?hui|ce soir|ce matin|cet apres-?midi|cet aprem|tout de suite|maintenant|immediatement|asap)\b/.test(t)) due = today;
+    else if (/\bdans (\d+|une|un|deux|trois) ?(h|heures?|min|minutes?|mn)\b/.test(t)) due = today;
     else if (/\bapres[- ]demain\b/.test(t)) due = addDays(today, 2);
-    else if (/\bdemain\b/.test(t)) due = addDays(today, 1);
+    else if (/\b(demain|dmain|dem1)\b/.test(t)) due = addDays(today, 1);
     else if ((m = t.match(/\bdans (\d+|un|une|deux|trois|quatre|cinq) ?(jours?|j|semaines?|mois)\b/))) {
       const words = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5 };
       const n = words[m[1]] || parseInt(m[1], 10);
@@ -113,7 +116,14 @@
       if (!m[3] && d < today) d = new Date(y + 1, mon - 1, day);
       due = d;
     }
-    else if (/\bce (week-?end|we)\b/.test(t)) due = today.getDay() === 6 || today.getDay() === 0 ? today : nextWeekday(6);
+    else if ((m = t.match(/\b(?:le|avant le|pour le|d'ici le|jusqu'au) (1er|\d{1,2})(?=\s*(?:$|[,.;!)]|a\b|au\b|pour\b|avant\b|apres\b|matin|soir|midi|dernier|max|et\b|ou\b|de chaque|de ce mois|du mois|ce mois))/)) && (m[1] === '1er' || (+m[1] >= 1 && +m[1] <= 31))) {
+      // « le 5 », « avant le 15 » : ce mois-ci, ou le mois prochain si la date est passée
+      const day = m[1] === '1er' ? 1 : +m[1];
+      let d = new Date(today.getFullYear(), today.getMonth(), day);
+      if (d < today || d.getDate() !== day) d = new Date(today.getFullYear(), today.getMonth() + 1, day);
+      due = d;
+    }
+    else if (/\bce (week[- ]?end|we)\b/.test(t)) due = today.getDay() === 6 || today.getDay() === 0 ? today : nextWeekday(6);
     else if (/\b(semaine prochaine|la semaine pro)\b/.test(t)) due = addDays(nextWeekday(1), 4); // vendredi prochain
     else if (/\b(cette semaine|fin de (la )?semaine|d'ici vendredi)\b/.test(t)) due = today.getDay() >= 5 || today.getDay() === 0 ? today : nextWeekday(5);
     else if (/\b(fin du mois|fin de mois|avant la fin du mois)\b/.test(t)) due = new Date(today.getFullYear(), today.getMonth() + 1, 0);
@@ -136,9 +146,52 @@
       }
     }
     if (!time && /\ba midi\b/.test(t)) time = '12:00';
-    if (time && !due) due = today; // "à 15h" sans jour = aujourd'hui
+    if (time && !due) { // « à 9h » sans jour = la prochaine fois que cette heure arrive
+      const [hh, mm] = time.split(':').map(Number);
+      const at = new Date(today); at.setHours(hh, mm, 0, 0);
+      due = at.getTime() + 5 * 60000 < now.getTime() ? addDays(today, 1) : today;
+    }
 
     return { due: due ? ymd(due) : null, time, explicit: !!due };
+  }
+
+  // ---------- Récurrence : « tous les lundis », « chaque jour », « le 5 de chaque mois » ----------
+  function parseRecurrence(raw) {
+    const t = norm(raw);
+    let m;
+    if (/\b(tous les jours|chaque jour|quotidien(ne)?ment|tous les soirs|tous les matins|chaque soir|chaque matin)\b/.test(t)) return { freq: 'day' };
+    if ((m = t.match(/\b(?:tous les|chaque) (lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?\b/))) return { freq: 'week', wd: WEEKDAYS[m[1]] };
+    if (/\b(toutes les semaines|chaque semaine|hebdo(madaire)?)\b/.test(t)) {
+      const w = t.match(/\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/);
+      return { freq: 'week', wd: w ? WEEKDAYS[w[1]] : null };
+    }
+    if ((m = t.match(/\ble (1er|\d{1,2}) (?:de )?(?:chaque|tous les) mois\b/))) return { freq: 'month', md: m[1] === '1er' ? 1 : +m[1] };
+    if (/\b(tous les mois|chaque mois|mensuel(le)?(ment)?)\b/.test(t)) return { freq: 'month', md: null };
+    return null;
+  }
+  // Prochaine échéance d'une tâche récurrente, strictement après "from"
+  function nextOccurrence(recur, dueStr, now) {
+    const base = dueStr ? fromYmd(dueStr) : startOfDay(now || new Date());
+    const today = startOfDay(now || new Date());
+    const ref = base > today ? base : today;
+    if (recur.freq === 'day') return ymd(addDays(ref, 1));
+    if (recur.freq === 'week') {
+      if (recur.wd == null) return ymd(addDays(base, 7) > today ? addDays(base, 7) : addDays(today, 7));
+      let diff = (recur.wd - ref.getDay() + 7) % 7; if (diff === 0) diff = 7;
+      return ymd(addDays(ref, diff));
+    }
+    if (recur.freq === 'month') {
+      const day = recur.md || base.getDate();
+      let d = new Date(ref.getFullYear(), ref.getMonth() + 1, 1);
+      d = new Date(d.getFullYear(), d.getMonth(), Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      return ymd(d);
+    }
+    return null;
+  }
+  // Le texte contient-il un indice de date ? (garde-fou contre les dates inventées par l'IA)
+  function hasDateCue(raw) {
+    const t = norm(raw);
+    return /\d|\b(aujourd|ce soir|ce matin|aprem|demain|dmain|week|semaine|mois|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|janv|fevr|fev|mars|avril|mai|juin|juil|aout|sept|oct|nov|dec|fin du|fin de|bientot|maintenant|tout de suite|asap|urgent|vite|ce we|noel|rentree|vacances|partiel|examen)\b/.test(t);
   }
 
   // ---------- Durée estimée ----------
@@ -153,7 +206,9 @@
     if ((m = t.match(/\b(\d+) ?(min|mn|minutes)\b/))) return { min: toMin(m[1], m[2]), explicit: true };
     const reH = /\b([1-6](?:[.,]5)?) ?(h|heures?)(\d{2})?(?![0-9])/g;
     while ((m = reH.exec(t))) {
-      if (!TIME_PREFIX.test(t.slice(0, m.index))) return { min: toMin(m[1], m[2], m[3]), explicit: true };
+      const before = t.slice(0, m.index);
+      if (/\bdans\s*$/.test(before)) continue;
+      if (!TIME_PREFIX.test(before)) return { min: toMin(m[1], m[2], m[3]), explicit: true };
     }
     if (LONG_VERBS.some((k) => hasKw(t, k))) return { min: 90, explicit: false };
     if (QUICK_VERBS.some((k) => hasKw(t, k))) return { min: 10, explicit: false };
@@ -180,6 +235,12 @@
     const when = parseWhen(raw, now);
     const dur = parseDuration(raw);
     const domain = detectDomain(raw, domains);
+    const recur = parseRecurrence(raw);
+    if (recur && !when.due) {
+      if (recur.freq === 'day') when.due = ymd(startOfDay(now));
+      else if (recur.freq === 'week' && recur.wd != null) { let diff = (recur.wd - now.getDay() + 7) % 7; when.due = ymd(addDays(startOfDay(now), diff)); }
+      else if (recur.freq === 'month' && recur.md) { let d = new Date(now.getFullYear(), now.getMonth(), recur.md); if (d < startOfDay(now)) d = new Date(now.getFullYear(), now.getMonth() + 1, recur.md); when.due = ymd(d); }
+    }
 
     let impBonus = 0;
     const reasons = [];
@@ -207,6 +268,7 @@
       impBonus,
       urgBonus,
       delegate,
+      recur,
       manualQuadrant: null,
       source: 'regles',
     };
@@ -342,6 +404,16 @@
   }
 
   // ---------- Export calendrier (.ics) : les rappels sonnent dans le Calendrier de l'iPhone / Outlook ----------
+  function foldLine(line) {
+    const enc = (x) => (typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(x).length : Buffer.byteLength(x));
+    if (enc(line) <= 75) return line;
+    const out = []; let cur = '';
+    for (const ch of Array.from(line)) {
+      if (enc(cur + ch) > (out.length ? 74 : 75)) { out.push(cur); cur = ch; } else cur += ch;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  }
   function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
   function icsStamp(d) { return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`; }
   function icsLocal(d) { return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`; }
@@ -368,7 +440,7 @@
       lines.push('END:VEVENT');
     }
     lines.push('END:VCALENDAR');
-    return lines.join('\r\n') + '\r\n';
+    return lines.map(foldLine).join('\r\n') + '\r\n';
   }
 
   // Une tâche -> un événement avec rappels adaptés à son importance
@@ -421,7 +493,7 @@
   const Core = {
     norm, splitDump, parseWhen, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
-    nextAction, dayPlan, isFutureAppointment, URGENT_AT, buildICS, taskToEvent, planToEvents, mergeStates,
+    nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,
     DEFAULT_DOMAINS, DEFAULT_DOMAIN_FALLBACK, QUADRANTS, ymd, fromYmd, addDays, uid,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;

@@ -18,6 +18,18 @@ Si un classement ne te convient pas, touche la tâche et corrige-la. Sur PC, tu 
 
 **Le point clé : règle tes priorités une fois.** Va dans Réglages > Tes priorités. Le poids de chaque domaine (Études, Alternance, Admin…) est ce qui permet à l'app de juger l'importance à ta place. Ajoute tes propres mots-clés : noms de profs, de clients, de projets.
 
+## Bien vider sa tête (ce que l'app comprend)
+
+- **Plusieurs tâches d'un coup :** une par ligne, ou en dictée en disant « point » entre deux tâches, ou en enchaînant avec « puis » / « ensuite ».
+- **Dates :** aujourd'hui, ce soir, demain, après-demain, lundi… dimanche, ce week-end, cette semaine, semaine prochaine, fin du mois, dans 3 jours, dans 2 semaines, dans 2h, le 5, avant le 15, le 1er, le 5 décembre, 12/01…
+- **Heures :** à 9h, demain 14h30, vers 17h, à midi. « À 9h » dit le soir = demain 9h.
+- **Durées :** (30 min), 1h30, réviser 2h. Sinon l'app estime (appeler = 10 min, réviser/rédiger = 1 h 30…).
+- **Récurrent :** tous les jours, tous les lundis, chaque semaine, le 5 de chaque mois. Quand tu la coches, la suivante se crée toute seule.
+- **Enjeu :** « urgent », « important », « !! » montent la priorité ; « peut-être », « un jour », « si j'ai le temps » la baissent.
+- **Erreur de manip :** après « Fait » ou « Supprimer », un bouton **Annuler** reste 6 secondes.
+- **Doublons :** si tu redis une tâche déjà dans ta liste, elle n'est pas recréée.
+- **Brouillon :** si l'app se ferme pendant que tu écris, ton texte est conservé.
+
 ---
 
 ## Installation (environ 10 minutes, une seule fois)
@@ -28,7 +40,7 @@ Si un classement ne te convient pas, touche la tâche et corrige-la. Sur PC, tu 
    (Le dépôt doit être public pour que GitHub Pages soit gratuit. Il ne contient que le code, **jamais tes tâches**.)
 3. Clique sur **uploading an existing file** et glisse **tous les fichiers** du dossier, dossier `icons` compris. Clique ensuite sur *Commit changes*.
 4. Va dans **Settings › Pages** › *Source : Deploy from a branch* › branche `main`, dossier `/ (root)` › **Save**.
-5. Attends 1 à 2 minutes. Ton app est en ligne à l'adresse `https://TON-PSEUDO.github.io/cerveau-libre/`
+5. Attends 1 à 2 minutes. Ton app est en ligne à l'adresse `https://TON-PSEUDO.github.io/free-brain/`
 
 ### 2. Installer sur iPhone
 1. Ouvre l'adresse ci-dessus dans **Safari**.
@@ -83,7 +95,6 @@ Les limites à connaître :
 
 - **Notifications :** l'app n'envoie pas elle-même de notifications push. Il faudrait un serveur payant ou à maintenir. Les rappels passent donc par ton calendrier : le bouton « Mettre dans mon calendrier » pour le plan du jour, ou « Rappel calendrier » sur une tâche. Sur iPhone, si le fichier ne s'ouvre pas depuis l'app installée, ouvre la même adresse dans Safari et refais l'opération.
 - **Le tri par règles n'est pas magique.** Il se base sur des mots-clés et des dates. Une phrase sans indice (« truc pour Karim ») finira dans « Autre ». Enrichis tes mots-clés au fil du temps : c'est ce qui rend le tri vraiment automatique.
-- **Pas encore de tâches récurrentes** (« tous les lundis »).
 - **Sauvegarde :** sans synchronisation, tes tâches ne vivent que dans le navigateur. Fais de temps en temps Réglages › *Exporter (.json)*.
 
 ## Mise à jour de l'app

@@ -47,6 +47,7 @@ code { background: var(--surface-2); padding: 0 .3em; border-radius: 4px; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 12px;
   padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
+  background: var(--bg);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(1.4) blur(12px);
   -webkit-backdrop-filter: saturate(1.4) blur(12px);
@@ -127,7 +128,7 @@ main { max-width: 980px; margin: 0 auto; padding: 16px; }
 .t-title { font-weight: 550; word-wrap: break-word; }
 .t-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 .pill { font-size: .74rem; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.pill.late { background: color-mix(in srgb, var(--q1) 15%, transparent); color: var(--q1); font-weight: 600; }
+.pill.late { background: rgba(229, 72, 77, .15); background: color-mix(in srgb, var(--q1) 15%, transparent); color: var(--q1); font-weight: 600; }
 .pill.dom::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dc, var(--q4)); margin-right: 5px; vertical-align: 1px; }
 
 /* Matrice */
@@ -181,7 +182,7 @@ textarea { resize: vertical; min-height: 160px; }
 .fab:active { transform: scale(.95); }
 
 /* Feuilles (modales) */
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(10, 12, 18, .45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.sheet-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(10, 12, 18, .45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
 .sheet-backdrop[hidden] { display: none; }
 .sheet {
   background: var(--surface); width: 100%; max-width: 620px; border-radius: 22px 22px 0 0;
@@ -200,3 +201,7 @@ textarea { resize: vertical; min-height: 160px; }
 .toast.show { opacity: 1; transform: translateX(-50%); }
 #editSheet .row.between { display: grid; grid-template-columns: 1fr 1fr; }
 #editSheet #eSave { grid-column: 1 / -1; order: -1; padding: 12px; }
+
+.toast { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
+.toast:not(.show) { pointer-events: none; }
+.toast-undo { border: 0; background: transparent; color: var(--bg); font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0; }

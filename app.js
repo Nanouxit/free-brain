@@ -7,15 +7,25 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const clone = (o) => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+
   // ---------- Stockage ----------
   const KEY = 'cerveau-libre.v1';
   const LKEY = 'cerveau-libre.local.v1'; // réglages propres à l'appareil (jetons), jamais synchronisés
   function lsGet(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast("Impossible d'enregistrer sur cet appareil"); return false; } }
 
-  let state = lsGet(KEY, null) || { version: 1, tasks: [], profile: { domains: structuredClone(C.DEFAULT_DOMAINS) }, settingsUpdatedAt: 0 };
-  if (!state.profile || !state.profile.domains) state.profile = { domains: structuredClone(C.DEFAULT_DOMAINS) };
-  let local = lsGet(LKEY, null) || { avail: 60, energy: 'normale', sync: {}, ai: { on: false, key: '', model: '' } };
+  let state = lsGet(KEY, null) || { version: 1, tasks: [], profile: { domains: clone(C.DEFAULT_DOMAINS) }, settingsUpdatedAt: 0 };
+  if (!state || typeof state !== 'object') state = { version: 1, tasks: [], settingsUpdatedAt: 0 };
+  if (!Array.isArray(state.tasks)) state.tasks = [];
+  state.tasks = state.tasks.filter((t) => t && typeof t === 'object' && t.id);
+  if (!state.profile || !Array.isArray(state.profile.domains)) state.profile = { domains: clone(C.DEFAULT_DOMAINS) };
+  state.profile.domains.forEach((d) => { if (!Array.isArray(d.keywords)) d.keywords = []; if (typeof d.weight !== 'number') d.weight = 50; });
+  let local = Object.assign({ avail: 60, energy: 'normale', sync: {}, ai: { on: false, key: '', model: '' } }, lsGet(LKEY, null) || {});
+  if (!local.sync) local.sync = {};
+  if (!local.ai) local.ai = { on: false, key: '', model: '' };
+  // Demande au navigateur de ne jamais effacer les données de l'app (Chrome/Edge ; iPhone : app sur l'écran d'accueil)
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* facultatif */ }
   const skipped = new Set(); // "pas maintenant" (durée de la session)
 
   function save(opts) {
@@ -30,13 +40,20 @@
 
   // ---------- Toast ----------
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, undo) {
     const el = $('#toast');
     el.textContent = msg;
+    if (undo) {
+      const b = document.createElement('button');
+      b.className = 'toast-undo'; b.textContent = 'Annuler';
+      b.onclick = () => { undo(); el.classList.remove('show'); };
+      el.appendChild(b);
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2600);
   }
+  const snapshot = (t) => JSON.parse(JSON.stringify(t));
 
   // ---------- Rendu d'une tâche ----------
   function dueLabel(t) {
@@ -60,6 +77,7 @@
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
     if (t.durationMin <= 10 && !t.done) pills.push('<span class="pill">rapide</span>');
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
+    if (t.recur) pills.push(`<span class="pill" title="Tâche récurrente">↻ ${t.recur.freq === 'day' ? 'chaque jour' : t.recur.freq === 'week' ? 'chaque semaine' : 'chaque mois'}</span>`);
     if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
     if (opts && opts.frog) pills.unshift('<span class="pill" title="La plus dure en premier (Eat the frog)">🐸 en premier</span>');
     return `<li class="task" data-id="${esc(t.id)}" style="--q:${C.QUADRANTS[q].color}" ${opts && opts.drag ? 'draggable="true"' : ''}>
@@ -175,9 +193,24 @@
   // ---------- Actions sur les tâches ----------
   function toggleDone(id) {
     const t = byId(id); if (!t) return;
+    const before = snapshot(t);
     t.done = !t.done; t.doneAt = t.done ? Date.now() : null; touch(t);
+    let spawned = null;
+    if (t.done && t.recur && !t.spawnedNext) {
+      // Tâche récurrente : la prochaine occurrence est créée automatiquement
+      spawned = Object.assign(snapshot(t), { id: C.uid(), done: false, doneAt: null, createdAt: Date.now(), updatedAt: Date.now(), due: C.nextOccurrence(t.recur, t.due, now()), manualQuadrant: null, spawnedNext: false });
+      t.spawnedNext = true;
+      state.tasks.push(spawned);
+    }
     save(); render();
-    if (t.done) toast('Fait ✓');
+    if (t.done) {
+      const label = spawned ? `Fait ✓ · prochaine : ${C.fromYmd(spawned.due).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' })}` : 'Fait ✓';
+      toast(label, () => {
+        Object.assign(t, before); touch(t);
+        if (spawned) { spawned.deleted = true; spawned.title = ''; touch(spawned); }
+        save(); render();
+      });
+    }
   }
 
   let editingId = null;
@@ -206,8 +239,10 @@
   }
   function deleteTask(id) {
     const t = byId(id); if (!t) return;
+    const before = snapshot(t);
     t.deleted = true; t.title = ''; t.raw = ''; touch(t); // "pierre tombale" pour la synchro
-    save(); closeSheets(); render(); toast('Supprimée');
+    save(); closeSheets(); render();
+    toast('Supprimée', () => { Object.assign(t, before); touch(t); save(); render(); });
   }
 
   // ---------- Feuilles ----------
@@ -215,7 +250,14 @@
   function closeSheets() { $$('.sheet-backdrop').forEach((s) => (s.hidden = true)); stopMic(); }
 
   // ---------- Vider sa tête ----------
+  const DRAFT = 'cerveau-libre.brouillon';
+  let dumping = false;
   async function processDump() {
+    if (dumping) return;
+    dumping = true;
+    try { await processDumpInner(); } finally { dumping = false; }
+  }
+  async function processDumpInner() {
     const text = $('#dumpText').value;
     const lines = C.splitDump(text);
     if (!lines.length) { toast('Écris au moins une chose à faire'); return; }
@@ -229,14 +271,26 @@
       catch (e) { toast('IA indisponible : tri par règles utilisé'); console.warn(e); }
       btn.disabled = false; btn.textContent = 'Trier pour moi';
     }
+    // Doublons : une tâche identique déjà en cours n'est pas recréée (on garde la date la plus proche)
+    const existing = new Map(active().map((t) => [C.norm(t.title), t]));
+    let dup = 0;
+    tasks = tasks.filter((t) => {
+      const ex = existing.get(C.norm(t.title)) || existing.get(C.norm(t.raw));
+      if (!ex) { existing.set(C.norm(t.title), t); return true; }
+      dup++;
+      if (t.due && (!ex.due || t.due < ex.due)) { ex.due = t.due; ex.time = t.time || ex.time; touch(ex); }
+      return false;
+    });
     state.tasks.push(...tasks);
     save();
     $('#dumpText').value = '';
+    try { localStorage.removeItem(DRAFT); } catch (e) { /* rien */ }
     closeSheets();
     const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
     tasks.forEach((t) => counts[C.quadrant(t, state.profile, n)]++);
     show('now');
-    toast(`${viaAI ? '✨ IA · ' : ''}${tasks.length} tâche${tasks.length > 1 ? 's' : ''} triée${tasks.length > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard`);
+    if (!tasks.length) { toast(dup ? `Rien de nouveau : ${dup} tâche${dup > 1 ? 's' : ''} déjà dans ta liste` : 'Rien à ajouter'); return; }
+    toast(`${dup ? `${dup} doublon${dup > 1 ? 's' : ''} ignoré${dup > 1 ? 's' : ''} · ` : ''}${viaAI ? '✨ IA · ' : ''}${tasks.length} tâche${tasks.length > 1 ? 's' : ''} triée${tasks.length > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard`);
   }
 
   // Dictée (Chrome/Edge sur Windows ; sur iPhone le micro du clavier fait le même travail)
@@ -291,11 +345,15 @@
   async function callGemini(prompt) {
     const model = (local.ai.model || 'gemini-flash-latest').trim();
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => ctrl && ctrl.abort(), 20000); // pas plus de 20 s d'attente
     const res = await fetch(url, {
+      signal: ctrl ? ctrl.signal : undefined,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': local.ai.key.trim() },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
     });
+    clearTimeout(timer);
     if (!res.ok) throw new Error(`Gemini ${res.status} : ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
     const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
@@ -320,13 +378,16 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     for (const r of out) {
       const t = tasks[r.i]; if (!t) continue;
       if (typeof r.title === 'string' && r.title.trim()) t.title = r.title.trim().slice(0, 200);
-      if (r.due === null || /^\d{4}-\d{2}-\d{2}$/.test(r.due || '')) t.due = r.due || t.due;
-      if (r.time === null || /^\d{2}:\d{2}$/.test(r.time || '')) t.time = r.time || t.time;
+      // Dates : l'IA ne peut ajouter une date que si ton texte en contient un indice, et jamais dans le passé
+      const cue = C.hasDateCue(t.raw);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(r.due || '') && cue && !t.recur && r.due >= C.ymd(n) && r.due <= C.ymd(C.addDays(n, 400))) t.due = r.due;
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time || '') && cue && !t.time) t.time = r.time;
       if (Number.isFinite(r.durationMin) && r.durationMin > 0) t.durationMin = Math.round(Math.min(r.durationMin, 600));
       if (ids.has(r.domainId)) t.domainId = r.domainId;
       if (Number.isFinite(r.importance)) t.impBonus = Math.round(Math.max(0, Math.min(100, r.importance)) - C.getDomain(t, state.profile).weight);
       if (r.urgent === true && !t.due) t.urgBonus = Math.max(t.urgBonus || 0, 50);
       if (typeof r.delegate === 'boolean') t.delegate = r.delegate;
+      if (r.urgent !== true && t.urgBonus > 25) t.urgBonus = 25;
       t.source = 'ia';
     }
     return tasks;
@@ -391,8 +452,11 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   // ---------- Événements ----------
   function bind() {
     $$('.tab').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
-    $('#fab').addEventListener('click', () => { openSheet('#dumpSheet'); setTimeout(() => $('#dumpText').focus(), 50); });
+    $('#fab').addEventListener('click', () => {
+      try { const d = localStorage.getItem(DRAFT); if (d && !$('#dumpText').value) $('#dumpText').value = d; } catch (e) { /* rien */ }
+      openSheet('#dumpSheet'); setTimeout(() => $('#dumpText').focus(), 50); });
     $('#dumpGo').addEventListener('click', processDump);
+    $('#dumpText').addEventListener('input', () => { try { localStorage.setItem(DRAFT, $('#dumpText').value); } catch (e) { /* plein */ } });
     $('#dumpText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) processDump(); });
     $$('.sheet-backdrop').forEach((s) => s.addEventListener('click', (e) => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); }));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
@@ -465,7 +529,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     });
     $('#resetDomains').addEventListener('click', () => {
       if (!confirm('Remettre les domaines par défaut ?')) return;
-      state.profile.domains = structuredClone(C.DEFAULT_DOMAINS); state.settingsUpdatedAt = Date.now(); save(); renderSettings();
+      state.profile.domains = clone(C.DEFAULT_DOMAINS); state.settingsUpdatedAt = Date.now(); save(); renderSettings();
     });
 
     // Réglages : synchro
