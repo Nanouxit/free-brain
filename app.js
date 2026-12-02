@@ -15,14 +15,26 @@
   function lsGet(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast("Impossible d'enregistrer sur cet appareil"); return false; } }
 
-  let state = lsGet(KEY, null) || { version: 1, tasks: [], profile: { domains: clone(C.DEFAULT_DOMAINS) }, settingsUpdatedAt: 0 };
-  if (!state || typeof state !== 'object' || Array.isArray(state)) state = { version: 1, tasks: [], settingsUpdatedAt: 0 };
-  if (!Array.isArray(state.tasks)) state.tasks = [];
-  state.tasks = state.tasks.filter((t) => t && typeof t === 'object' && t.id);
-  if (!state.profile || !Array.isArray(state.profile.domains)) state.profile = { domains: clone(C.DEFAULT_DOMAINS) };
-  state.profile.domains.forEach((d) => { if (!Array.isArray(d.keywords)) d.keywords = []; if (typeof d.weight !== 'number') d.weight = 50; });
+  // Tout ce qui est relu est filtré (données abîmées ou piégées) : l'app démarre toujours
+  let state = C.sanitizeState(lsGet(KEY, null));
   let local = Object.assign({ avail: 60, energy: 'normale', sync: {}, ai: { on: false, key: '', model: '' } }, lsGet(LKEY, null) || {});
-  if (!local.sync) local.sync = {};
+  if (!local.sync || typeof local.sync !== 'object') local.sync = {};
+  ['owner', 'repo', 'token'].forEach((k) => { if (typeof local.sync[k] !== 'string') delete local.sync[k]; });
+  if (![15, 30, 60, 120].includes(local.avail)) local.avail = 60;
+  if (!local.energyAuto) { local.energy = 'auto'; local.energyAuto = true; } // une fois : passage en énergie automatique
+  if (!['auto', 'basse', 'normale', 'haute'].includes(local.energy)) local.energy = 'auto';
+  const energyNow = () => (local.energy === 'auto' ? C.autoEnergy(new Date()) : local.energy);
+  function applyTextSize() {
+    document.documentElement.classList.remove('text-grand', 'text-tresgrand');
+    if (local.textSize === 'grand' || local.textSize === 'tresgrand') document.documentElement.classList.add('text-' + local.textSize);
+  }
+  applyTextSize();
+  // Temps raisonnable restant aujourd'hui (jusqu'à 22 h, 75 % du temps pour pauses et imprévus, 6 h maximum)
+  function capacityNow(n) {
+    const start = new Date(n); if (start.getHours() < 8) start.setHours(8, 0, 0, 0);
+    const end = new Date(n); end.setHours(22, 0, 0, 0);
+    return Math.min(360, Math.max(45, Math.round(Math.max(0, (end - start) / 60000) * 0.75))); // 6 h max : au-delà, ce n'est plus tenable
+  }
   if (!local.ai) local.ai = { on: false, key: '', model: '' };
   if (!local.firstUse) { local.firstUse = Date.now(); try { localStorage.setItem(LKEY, JSON.stringify(local)); } catch (e) { /* rien */ } }
   // Demande au navigateur de ne jamais effacer les données de l'app (Chrome/Edge ; iPhone : app sur l'écran d'accueil)
@@ -76,7 +88,6 @@
     if (dl) pills.push(`<span class="pill${dl.late ? ' late' : ''}">${esc(dl.s)}</span>`);
     pills.push(`<span class="pill">${esc(C.fmtDur(t.durationMin))}</span>`);
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
-    if (t.durationMin <= 10 && !t.done) pills.push('<span class="pill">rapide</span>');
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
     if (t.recur) pills.push(`<span class="pill" title="Tâche récurrente">↻ ${t.recur.freq === 'day' ? 'chaque jour' : t.recur.freq === 'week' ? 'chaque semaine' : 'chaque mois'}</span>`);
     if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
@@ -95,8 +106,9 @@
     renderBackupBanner();
     const pool = active().filter((t) => !skipped.has(t.id));
     // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
-    const planFirst = C.dayPlan(pool, state.profile, n, 6).find((r) => local.energy !== 'basse' || r.task.durationMin <= 15);
-    const best = planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy: local.energy }, n);
+    const energy = energyNow();
+    const planFirst = C.dayPlan(pool, state.profile, n, 6, capacityNow(n)).find((r) => (energy !== 'basse' || r.task.durationMin <= 15) && !C.isFutureAppointment(r.task, n));
+    const best = planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy }, n);
     const card = $('#nextCard');
     if (!best) {
       const any = active().length;
@@ -122,9 +134,23 @@
       currentNextId = t.id;
     }
     $$('[data-avail]').forEach((b) => b.classList.toggle('on', +b.dataset.avail === local.avail));
-    $$('[data-energy]').forEach((b) => b.classList.toggle('on', b.dataset.energy === local.energy));
+    $$('[data-energy]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.energy === local.energy);
+      if (b.dataset.energy === 'auto') b.textContent = local.energy === 'auto' ? `Auto · ${energy}` : 'Auto';
+    });
 
-    const plan = C.dayPlan(state.tasks, state.profile, n, 6);
+    renderTriage();
+    // Le soir (21 h – 6 h), on montre directement le plan de demain, sans limite de temps
+    const lateMode = n.getHours() >= 21 || n.getHours() < 6;
+    const cap = lateMode ? null : capacityNow(n);
+    $('#planTitle').textContent = lateMode ? 'Plan de demain' : 'Plan du jour';
+    const plan = C.dayPlan(state.tasks, state.profile, n, 6, cap);
+    const full = C.dayPlan(state.tasks, state.profile, n, 6);
+    const total = plan.reduce((s, r) => s + (r.task.durationMin || 0), 0);
+    const later = full.length - plan.length;
+    $('#planInfo').textContent = plan.length
+      ? `≈ ${C.fmtDur(total)}${lateMode ? ' · il est tard, repose-toi' : later > 0 ? ` · journée pleine, ${later} tâche${later > 1 ? 's' : ''} pour demain` : ' · tient dans ta journée'} · la plus dure d'abord`
+      : '6 tâches max · la plus dure d\'abord';
     $('#plan').innerHTML = plan.length ? plan.map((r) => taskHTML(r.task, { frog: r.frog })).join('') : '<li class="muted">Aucune tâche importante ou urgente. Bien joué.</li>';
     $('#planToCal').hidden = !plan.length;
 
@@ -145,7 +171,9 @@
       return `<div class="quad" data-quad="${q}" style="--q:${Q.color}">
         <h3>${esc(Q.name)} <small>(${list.length})</small></h3>
         <div class="sub">${esc(Q.short)}</div>
-        <ul class="tasks">${list.length ? list.map((t) => taskHTML(t, { drag: true })).join('') : '<li class="empty">Vide</li>'}</ul>
+        ${q === 4 && list.length > 2
+          ? `<details><summary class="muted">Voir les ${list.length} tâches</summary><ul class="tasks">${list.map((t) => taskHTML(t, { drag: true })).join('')}</ul></details>`
+          : `<ul class="tasks">${list.length ? list.map((t) => taskHTML(t, { drag: true })).join('') : '<li class="empty">Vide</li>'}</ul>`}
       </div>`;
     }).join('');
   }
@@ -183,15 +211,48 @@
           <input type="text" value="${esc(d.name)}" data-f="name" aria-label="Nom du domaine">
           <button class="icon-btn" data-del-dom="${i}" aria-label="Supprimer le domaine">✕</button>
         </div>
-        <div class="w">Importance <input type="range" min="0" max="100" step="5" value="${d.weight}" data-f="weight"><b>${d.weight}</b></div>
-        <textarea data-f="keywords" aria-label="Mots-clés">${esc(d.keywords.join(', '))}</textarea>
+        <div class="levels" role="group" aria-label="Niveau de priorité">
+          ${C.LEVELS.map((L) => `<button class="chip ${C.levelOf(d.weight).key === L.key ? 'on' : ''}" data-level="${L.weight}">${L.name}</button>`).join('')}
+        </div>
+        <details class="fine">
+          <summary>Mots-clés (${d.keywords.length}) et réglage fin</summary>
+          <div class="w">Importance précise <input type="range" min="0" max="100" step="5" value="${d.weight}" data-f="weight"><b>${d.weight}</b></div>
+          <textarea data-f="keywords" aria-label="Mots-clés">${esc(d.keywords.join(', '))}</textarea>
+          <p class="muted small">Sans accents ni majuscules, séparés par des virgules ; <code>=mot</code> pour un mot entier.</p>
+        </details>
       </div>`).join('');
+    $$('[data-size]').forEach((b) => b.classList.toggle('on', b.dataset.size === (local.textSize || 'normal')));
     $('#syncOwner').value = local.sync.owner || '';
     $('#syncRepo').value = local.sync.repo || '';
     $('#syncToken').value = local.sync.token || '';
     $('#aiOn').checked = !!local.ai.on;
     $('#aiKey').value = local.ai.key || '';
     $('#aiModel').value = local.ai.model || '';
+  }
+
+  function renderTriage() {
+    const list = C.needsDecision(state.tasks, state.profile, now()).slice(0, 3);
+    const el = $('#triage');
+    el.hidden = !list.length;
+    if (!list.length) return;
+    el.innerHTML = `<h2>À trancher <small>ces tâches traînent : une décision, et c'est réglé</small></h2>` + list.map(({ task: t, why }) => `
+      <div class="triage-item">
+        <div><div class="t-title">${esc(t.title)}</div><div class="muted small">${esc(why)}</div></div>
+        <div class="row tight">
+          <button class="btn" data-tri="demain" data-id="${esc(t.id)}">Demain</button>
+          <button class="btn ghost" data-tri="plustard" data-id="${esc(t.id)}" title="Sans date, rangée dans « Plus tard »">Plus tard</button>
+          <button class="btn ghost danger" data-tri="abandon" data-id="${esc(t.id)}">Abandonner</button>
+        </div>
+      </div>`).join('');
+  }
+  function triage(id, kind) {
+    const t = byId(id); if (!t) return;
+    if (kind === 'abandon') { deleteTask(id); return; }
+    const before = snapshot(t);
+    if (kind === 'demain') { t.due = C.snoozeDate('demain', now()); t.time = null; }
+    else { t.due = null; t.time = null; t.manualQuadrant = 4; }
+    t.snoozes = 0; touch(t); save(); render();
+    toast(kind === 'demain' ? 'Prévue demain' : 'Rangée dans « Plus tard »', () => { Object.assign(t, before); touch(t); save(); render(); });
   }
 
   function renderBackupBanner() {
@@ -294,6 +355,7 @@
     const t = byId(id); if (!t) return;
     const before = snapshot(t);
     t.due = C.snoozeDate(kind, now()); t.time = null;
+    t.snoozes = (t.snoozes || 0) + 1;
     if (t.manualQuadrant === 1) t.manualQuadrant = null;
     touch(t); save(); closeSheets(); render();
     const lbl = { demain: 'à demain', weekend: 'au week-end', semaine: 'à lundi prochain', sansdate: 'sans date' }[kind];
@@ -478,7 +540,7 @@
       if (start.getHours() >= 21) start.setDate(start.getDate() + 1);
       start.setHours(9, 0, 0, 0); tomorrow = true;
     }
-    const plan = C.dayPlan(state.tasks, state.profile, n, 6);
+    const plan = C.dayPlan(state.tasks, state.profile, n, 6, tomorrow ? null : capacityNow(n));
     const evs = C.planToEvents(plan, start, 10, 23);
     if (!evs.length) { toast('Rien à planifier'); return; }
     downloadICS(evs, 'plan-du-jour.ics');
@@ -531,6 +593,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (Number.isFinite(r.importance)) t.impBonus = Math.round(Math.max(0, Math.min(100, r.importance)) - C.getDomain(t, state.profile).weight);
       if (r.urgent === true && !t.due) t.urgBonus = Math.max(t.urgBonus || 0, 50);
       if (typeof r.delegate === 'boolean') t.delegate = r.delegate;
+      t.title = C.cleanTitle(t.title, { due: t.due, time: t.time, durationExplicit: true }).slice(0, 300);
       if (r.urgent !== true && t.urgBonus > 25) t.urgBonus = 25;
       t.source = 'ia';
     }
@@ -567,7 +630,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
         let remote = null, sha;
         if (res.status === 200) { const j = await res.json(); sha = j.sha; remote = JSON.parse(b64decode(j.content)); }
         else if (res.status !== 404) throw new Error(res.status === 401 ? 'jeton refusé (401)' : res.status === 403 ? 'accès refusé (403) : vérifie les droits du jeton' : `GitHub ${res.status}`);
-        const merged = remote ? C.mergeStates(state, remote) : state;
+        const merged = remote ? C.sanitizeState(C.mergeStates(state, C.sanitizeState(remote))) : state;
         // purge des pierres tombales de plus de 60 jours
         const limit = Date.now() - 60 * 86400000;
         merged.tasks = merged.tasks.filter((t) => !(t.deleted && (t.updatedAt || 0) < limit));
@@ -627,7 +690,13 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const dn = e.target.closest('[data-done-next]');
       if (dn) { toggleDone(dn.dataset.doneNext); return; }
       const sk = e.target.closest('[data-skip]');
-      if (sk) { skipped.add(sk.dataset.skip); renderNow(); return; }
+      if (sk) {
+        const t = byId(sk.dataset.skip);
+        if (t && !skipped.has(t.id)) { t.snoozes = (t.snoozes || 0) + 1; touch(t); save(); }
+        skipped.add(sk.dataset.skip); renderNow(); return;
+      }
+      const tri = e.target.closest('[data-tri]');
+      if (tri) { triage(tri.dataset.id, tri.dataset.tri); return; }
       if (e.target.closest('#unskip')) { skipped.clear(); renderNow(); return; }
       const ed = e.target.closest('[data-edit]');
       if (ed) { openEdit(ed.dataset.edit); return; }
@@ -695,6 +764,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $('#focusDone').addEventListener('click', () => { const id = local.focus && local.focus.taskId; closeFocus(); if (id) { const t = byId(id); if (t && !t.done) toggleDone(id); } });
     $('#focusStop').addEventListener('click', closeFocus);
     $('#briefBtn').addEventListener('click', briefing);
+    $$('[data-size]').forEach((b) => b.addEventListener('click', () => { local.textSize = b.dataset.size; saveLocal(); applyTextSize(); renderSettings(); }));
 
     $('#eSave').addEventListener('click', saveEdit);
     $('#eDelete').addEventListener('click', () => deleteTask(editingId));
@@ -725,6 +795,12 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       state.settingsUpdatedAt = Date.now(); save();
     });
     $('#domains').addEventListener('click', (e) => {
+      const lv = e.target.closest('[data-level]');
+      if (lv) {
+        const d = state.profile.domains[+lv.closest('.dom-row').dataset.i];
+        d.weight = +lv.dataset.level; state.settingsUpdatedAt = Date.now(); save(); renderSettings();
+        return;
+      }
       const del = e.target.closest('[data-del-dom]'); if (!del) return;
       const d = state.profile.domains[+del.dataset.delDom];
       if (!confirm(`Supprimer le domaine « ${d.name} » ? Ses tâches passeront dans « Autre ».`)) return;
@@ -766,9 +842,13 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $('#importJson').addEventListener('change', async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try {
+        if (f.size > 20 * 1024 * 1024) throw new Error('trop gros');
         const data = JSON.parse(await f.text());
-        if (!Array.isArray(data.tasks)) throw new Error('format');
-        state = C.mergeStates(state, data); save(); render(); toast('Import fusionné');
+        if (!data || !Array.isArray(data.tasks)) throw new Error('format');
+        const clean = C.sanitizeState(data);
+        const ignored = data.tasks.length - clean.tasks.length;
+        state = C.sanitizeState(C.mergeStates(state, clean)); save(); render();
+        toast(`Import fusionné : ${clean.tasks.length} tâche${clean.tasks.length > 1 ? 's' : ''}` + (ignored > 0 ? ` (${ignored} entrée${ignored > 1 ? 's' : ''} illisible${ignored > 1 ? 's' : ''} ignorée${ignored > 1 ? 's' : ''})` : ''));
       } catch (err) { toast('Fichier invalide'); }
       e.target.value = '';
     });

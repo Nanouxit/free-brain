@@ -2,6 +2,8 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Cerveau Libre</title>
   <meta name="description" content="Vide ta tête, l'app trie et te dit quoi faire.">
@@ -44,14 +46,17 @@
         </div>
         <div class="ctx-group" role="group" aria-label="Énergie">
           <span class="ctx-label">Énergie</span>
+          <button class="chip" data-energy="auto" title="Selon l'heure : haute le matin, normale l'après-midi, basse le soir">Auto</button>
           <button class="chip" data-energy="basse">Basse</button>
           <button class="chip" data-energy="normale">Normale</button>
           <button class="chip" data-energy="haute">Haute</button>
         </div>
       </div>
 
+      <div class="card triage" id="triage" hidden></div>
+
       <div class="section-head">
-        <h2>Plan du jour <small>6 tâches max · la plus dure d'abord</small></h2>
+        <h2><span id="planTitle">Plan du jour</span> <small id="planInfo">6 tâches max · la plus dure d'abord</small></h2>
         <div class="row tight">
           <button class="btn ghost" id="briefBtn" title="Écouter le résumé de ta journée (raccourci : B)">🔊 Briefing</button>
           <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
@@ -87,7 +92,7 @@
     <section id="view-settings" class="view">
       <div class="card">
         <h2>Tes priorités</h2>
-        <p class="muted">C'est ce qui permet à l'app de juger l'<b>importance</b> à ta place. Poids élevé = domaine prioritaire. Les mots-clés reconnaissent le domaine (sans accents ni majuscules ; préfixe <code>=</code> pour un mot entier).</p>
+        <p class="muted">Pour chaque domaine de ta vie, choisis un niveau. C'est tout : l'app juge l'importance de chaque tâche à ta place. Les mots-clés se complètent tout seuls quand tu corriges un classement.</p>
         <div id="domains"></div>
         <div class="row">
           <button class="btn ghost" id="addDomain">+ Ajouter un domaine</button>
@@ -119,6 +124,16 @@
       </div>
 
       <div class="card">
+        <h2>Confort de lecture</h2>
+        <div class="row" role="group" aria-label="Taille du texte">
+          <span class="ctx-label">Taille du texte</span>
+          <button class="chip" data-size="normal">Normale</button>
+          <button class="chip" data-size="grand">Grande</button>
+          <button class="chip" data-size="tresgrand">Très grande</button>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
         <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd>–<kbd>4</kbd> onglets · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
@@ -144,7 +159,7 @@
         <button class="icon-btn" data-close aria-label="Fermer">✕</button>
       </div>
       <p class="muted">Une chose par ligne (ou des phrases). Écris comme tu parles : « réviser CRM pour demain », « payer loyer le 5/12 », « rdv dentiste jeudi à 14h30 », « (30 min) », « urgent », « un jour peut-être »…</p>
-      <textarea id="dumpText" rows="9" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;appeler maman ce week-end&#10;regarder une série un jour peut-être"></textarea>
+      <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;appeler maman ce week-end&#10;regarder une série un jour peut-être"></textarea>
       <div class="row between">
         <button class="btn ghost" id="micBtn" hidden>🎤 Dicter</button>
         <span class="muted small" id="micHint">Astuce iPhone : touche le micro du clavier pour dicter.</span>
@@ -160,7 +175,7 @@
         <h2 id="editTitle">Tâche</h2>
         <button class="icon-btn" data-close aria-label="Fermer">✕</button>
       </div>
-      <label>Intitulé <input id="eTitle"></label>
+      <label>Intitulé <input id="eTitle" maxlength="300"></label>
       <div class="grid2">
         <label>Échéance <input id="eDue" type="date"></label>
         <label>Heure <input id="eTime" type="time"></label>

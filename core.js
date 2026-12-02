@@ -52,11 +52,18 @@
     { id: 'loisirs', name: 'Loisirs', weight: 20, color: '#94a3b8',
       keywords: ['=serie', '=series', 'film', '=jeu', '=jeux', 'jouer', 'netflix', 'sortie', 'soiree', 'scroll', 'regarder'] },
   ];
+  // Réglage simplifié : 3 niveaux au lieu d'un curseur
+  const LEVELS = [
+    { key: 'essentiel', name: 'Essentiel', weight: 85 },
+    { key: 'important', name: 'Important', weight: 65 },
+    { key: 'secondaire', name: 'Secondaire', weight: 30 },
+  ];
+  function levelOf(weight) { return weight >= 80 ? LEVELS[0] : weight >= 50 ? LEVELS[1] : LEVELS[2]; }
   const DEFAULT_DOMAIN_FALLBACK = { id: 'autre', name: 'Autre', weight: 45, color: '#94a3b8', keywords: [] };
 
   const IMPORTANT_KW = ['important', 'crucial', 'essentiel', 'obligatoire', 'imperatif', 'indispensable', 'prioritaire', 'priorite', 'deadline', 'date limite', 'echeance', 'examen', 'partiel', 'entretien', 'amende', 'penalite', 'majoration', 'relance', 'mise en demeure', 'dernier delai', 'rendu', 'soutenance'];
   const LOW_KW = ['peut-etre', 'peut etre', 'un jour', 'idee', "si j'ai le temps", 'si jai le temps', 'eventuellement', 'pour le fun', 'a la limite', 'bof', 'quand j\'aurai le temps', 'pas presse', 'pas urgent'];
-  const URGENT_KW = ['urgent', 'urgence', 'asap', 'au plus vite', 'vite', 'tout de suite', 'immediatement', 'maintenant', 'en retard', 'dernier delai', 'aujourd\'hui', 'aujourdhui', 'ce soir'];
+  const URGENT_KW = ['urgent', 'urgence', 'asap', 'au plus vite', 'tout de suite', 'immediatement', 'maintenant', 'en retard', 'dernier delai', 'aujourd\'hui', 'aujourdhui', 'ce soir'];
   const DELEGATE_KW = ['demander a', 'faire faire', 'deleguer', 'voir avec', 'par quelqu', 'confier', 'attendre la reponse', 'attendre reponse'];
 
   const QUICK_VERBS = ['demander', 'appeler', 'telephoner', 'envoyer', 'repondre', 'payer', 'valider', 'signer', 'relancer', 'imprimer', 'reserver', 'commander', 'prendre rdv', 'prendre rendez', 'confirmer', 'transferer', 'texto', 'sms', 'mail', 'acheter', 'noter', 'verifier', 'annuler'];
@@ -227,6 +234,46 @@
     return best || DEFAULT_DOMAIN_FALLBACK;
   }
 
+  // ---------- Intitulé propre : on retire les dates/heures/durées (déjà rangées dans la tâche) ----------
+  // Évite les incohérences du type « … pour demain » affiché le lendemain.
+  const MOIS = "janvier|janv|jan|f[eé]vrier|f[eé]vr|f[eé]v|mars|avril|avr|mai|juin|juillet|juil|ao[uû]t|septembre|sept|sep|octobre|oct|novembre|nov|d[eé]cembre|d[eé]c";
+  const JOURS = 'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche';
+  const PREP = "(?:(?:pour|avant|d['’]ici|jusqu['’]?(?:à|a|au)|dès|des|à partir de|a partir de|au plus tard) )?";
+  const END = "(?=$|[\\s,;:.!?)\\-])";
+  const START = "(^|[\\s,;:(\\-])";
+  function cut(s, pattern) { return s.replace(new RegExp(START + PREP + '(?:' + pattern + ')' + END, 'gi'), '$1'); }
+  function cleanTitle(raw, info) {
+    let s = ' ' + String(raw || '') + ' ';
+    info = info || {};
+    // récurrence
+    s = cut(s, `tous les jours|chaque jour|tous les (?:soirs|matins)|chaque (?:soir|matin|semaine|mois)|toutes les semaines|tous les mois|(?:tous les|chaque) (?:${JOURS})s?(?: (?:à|a|vers) \\d{1,2} ?h(?: ?\\d{2})?)?|le (?:1er|\\d{1,2}) (?:de )?(?:chaque|tous les) mois|quotidiennement`);
+    // dates explicites
+    s = cut(s, `(?:le )?(?:1er|\\d{1,2}) (?:${MOIS})\\.?(?: \\d{4})?|(?:le )?\\d{1,2}[/.-]\\d{1,2}(?:[/.-]\\d{2,4})?(?! ?h)`);
+    // durées
+    s = s.replace(/\(\s*~?\s*\d+(?:[.,]\d+)? ?(?:h|heures?|min|mn|minutes?)(?:\d{2})?\s*\)/gi, ' ');
+    s = cut(s, `(?:pendant|durée|duree|environ|~) ?\\d+(?:[.,]\\d+)? ?(?:h|heures?|min|mn|minutes?)(?:\\d{2})?`);
+    if (info.durationExplicit && !info.time) s = cut(s, `\\d(?:[.,]5)? ?h(?:eures?)?(?:\\d{2})?|\\d+ ?(?:min|mn|minutes)`);
+    // heures
+    s = cut(s, `(?:à|a|vers|dès|des|avant|pour|de) ?\\d{1,2} ?h(?: ?\\d{2})?|\\d{1,2} ?h ?\\d{2}|\\d{1,2}:\\d{2}|à midi|a midi`);
+    if (info.time) { const hh = +info.time.slice(0, 2); s = cut(s, `0?${hh} ?h(?: ?${info.time.slice(3)})?`); }
+    // relatif et jours
+    s = cut(s, `dans (?:\\d+|un|une|deux|trois|quatre|cinq) ?(?:jours?|j|semaines?|mois|h|heures?|min|minutes?)`);
+    s = cut(s, `aujourd['’]?hui|ce soir|ce matin|cet? apr[eè]s[- ]?midi|cet aprem|apr[eè]s[- ]demain|demain(?: matin| soir| midi| aprem)?|dmain|dem1|ce week[- ]?end|ce we|cette semaine|(?:la )?semaine prochaine|la semaine pro|fin de (?:la )?semaine|fin du mois|fin de mois|(?:le )?mois prochain|tout de suite|au plus vite|au plus tard`);
+    s = cut(s, `(?:le |ce )?(?:${JOURS})(?: prochain| matin| soir| aprem| midi)?`);
+    if (info.due) s = s.replace(/(^|[\s,;:(\-])(?:(?:pour|avant|d['’]ici|jusqu['’]?au) )?le (?:1er|\d{1,2})(?=\s*(?:$|[,.;!)]))/gi, '$1');
+    // marqueurs d'urgence (déjà pris en compte par la couleur)
+    s = cut(s, 'urgent|urgence|asap');
+    s = s.replace(/!{2,}/g, ' ');
+    // nettoyage des restes
+    s = s.replace(/\s+/g, ' ').trim();
+    for (let i = 0; i < 4; i++) {
+      s = s.replace(/(?:\s*[,;:\-–]|\s+(?:pour|avant|d['’]ici|le|la|les|du|de|des|à|a|au|aux|et|ou|en|dès|vers))+\s*$/i, '').trim();
+      s = s.replace(/^(?:[,;:\-–]\s*|(?:pour|avant|le|à|a|et|,)\s+)/i, '').trim();
+    }
+    if (s.replace(/[^\p{L}\p{N}]/gu, '').length < 2) s = String(raw || '').replace(/!{2,}/g, '').replace(/\s+/g, ' ').trim();
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
   // ---------- Analyse d'une ligne -> tâche ----------
   function analyze(raw, profile, now) {
     now = now || new Date();
@@ -252,10 +299,9 @@
     if (URGENT_KW.some((k) => hasKw(t, k))) urgBonus += 25;
     const delegate = DELEGATE_KW.some((k) => hasKw(t, k));
 
-    const title = String(raw).replace(/\s*!{2,}\s*/g, ' ').replace(/\s+/g, ' ').trim();
     const task = {
       id: uid(),
-      title: title.charAt(0).toUpperCase() + title.slice(1),
+      title: cleanTitle(raw, { due: when.due, time: when.time, durationExplicit: dur.explicit }).slice(0, 300),
       raw: String(raw),
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -321,7 +367,11 @@
     return 4;
   }
   function score(task, profile, now) {
-    return 0.55 * importance(task, profile) + 0.45 * urgency(task, now);
+    now = now || new Date();
+    let s = 0.55 * importance(task, profile) + 0.45 * urgency(task, now);
+    // Sans date, une tâche importante risque de traîner indéfiniment : elle gagne un peu de priorité avec l'âge (max +12)
+    if (!task.due && importance(task, profile) >= 50 && task.createdAt) s += Math.min(12, Math.max(0, (now.getTime() - task.createdAt) / 86400000) * 0.4);
+    return s;
   }
 
   // Explication lisible du classement
@@ -332,7 +382,7 @@
     else parts.push('pas de date');
     if ((task.urgBonus || 0) > 0) parts.push('signalé urgent');
     const dom = getDomain(task, profile);
-    parts.push(`${dom.name} (poids ${dom.weight})`);
+    parts.push(`${dom.name} · ${levelOf(dom.weight).name.toLowerCase()}`);
     if (task.impBonus > 0) parts.push('enjeu fort');
     if (task.impBonus < 0) parts.push('optionnel');
     if (task.delegate) parts.push('délégable');
@@ -352,6 +402,12 @@
     const [h, mi] = task.time.split(':').map(Number);
     const d = fromYmd(task.due); d.setHours(h, mi, 0, 0);
     return d.getTime() > now.getTime();
+  }
+
+  // Énergie probable selon l'heure (modifiable) : matin = haute, journée = normale, soir/nuit = basse
+  function autoEnergy(now) {
+    const h = (now || new Date()).getHours();
+    return h >= 7 && h < 12 ? 'haute' : h >= 12 && h < 19 ? 'normale' : 'basse';
   }
 
   // ---------- "Que faire maintenant ?" ----------
@@ -378,7 +434,7 @@
   }
 
   // ---------- Plan du jour (méthode Ivy Lee : 6 tâches max, la "grenouille" d'abord) ----------
-  function dayPlan(tasks, profile, now, max) {
+  function dayPlan(tasks, profile, now, max, capacityMin) {
     now = now || new Date();
     max = max || 6;
     const active = tasks.filter((x) => !x.done && !x.deleted && !(x.time && x.due && x.due !== ymd(now)));
@@ -389,6 +445,15 @@
     // Q1 d'abord, puis 2 tâches de fond (Q2), 2 expéditions (Q3), puis le reste
     const q1 = ranked.filter((r) => r.q === 1), q2 = ranked.filter((r) => r.q === 2), q3 = ranked.filter((r) => r.q === 3);
     let plan = [...q1, ...q2.slice(0, 2), ...q3.slice(0, 2), ...q2.slice(2), ...q3.slice(2)].slice(0, max);
+    if (capacityMin) {
+      // On ne garde que ce qui tient dans le temps restant (les rendez-vous du jour et la 1re tâche restent toujours)
+      let used = 0; const fit = [];
+      for (const r of plan) {
+        const fixed = r.task.time && r.task.due === ymd(now);
+        if (fixed || !fit.length || used + r.task.durationMin <= capacityMin) { fit.push(r); if (!fixed) used += r.task.durationMin; }
+      }
+      plan = fit;
+    }
     // Grenouille = tâche importante la plus longue du plan -> en premier (sauf si une tâche est en retard)
     // Grenouille : la plus longue des urgentes-importantes (Q1). S'il y a des Q1 mais aucune longue,
     // on ne fait passer aucune tâche de fond devant une urgence. Sans Q1 : la plus longue des Q2.
@@ -475,7 +540,8 @@
   // ---------- Fusion pour la synchronisation (dernier modifié gagne, tâche par tâche) ----------
   function mergeStates(a, b) {
     const map = new Map();
-    for (const t of [...(a.tasks || []), ...(b.tasks || [])]) {
+    for (const t of [...(Array.isArray(a.tasks) ? a.tasks : []), ...(Array.isArray(b.tasks) ? b.tasks : [])]) {
+      if (!t || typeof t !== 'object' || typeof t.id !== 'string') continue;
       const prev = map.get(t.id);
       if (!prev || (t.updatedAt || 0) > (prev.updatedAt || 0)) map.set(t.id, t);
     }
@@ -487,6 +553,82 @@
       profile: newer.profile || a.profile || b.profile,
       settingsUpdatedAt: Math.max(sa, sb),
     };
+  }
+
+  // ---------- Sécurité : tout ce qui entre (stockage, import, synchro) est filtré ----------
+  const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const num = (v, min, max, def) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
+  const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+  const HEX = /^#[0-9a-fA-F]{6}$/;
+  function sanitizeTask(t) {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+    const id = typeof t.id === 'string' && SAFE_ID.test(t.id) && t.id !== '__proto__' && t.id !== 'constructor' && t.id !== 'prototype' ? t.id : null;
+    if (!id) return null;
+    const out = Object.create(null);
+    out.id = id;
+    out.title = str(t.title, 300);
+    out.raw = str(t.raw, 1000);
+    out.createdAt = num(t.createdAt, 0, 9e15, 0);
+    out.updatedAt = num(t.updatedAt, 0, 9e15, 0);
+    out.done = t.done === true;
+    out.doneAt = t.done === true ? num(t.doneAt, 0, 9e15, null) : null;
+    out.deleted = t.deleted === true;
+    out.due = typeof t.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : null;
+    out.time = typeof t.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) ? t.time : null;
+    out.durationMin = Math.round(num(t.durationMin, 1, 1440, 30));
+    out.domainId = typeof t.domainId === 'string' && SAFE_ID.test(t.domainId) ? t.domainId : 'autre';
+    out.impBonus = num(t.impBonus, -100, 100, 0);
+    out.urgBonus = num(t.urgBonus, -100, 100, 0);
+    if (typeof t.impOverride === 'number') out.impOverride = num(t.impOverride, 0, 100, 50);
+    out.delegate = t.delegate === true;
+    out.manualQuadrant = [1, 2, 3, 4].includes(t.manualQuadrant) ? t.manualQuadrant : null;
+    out.source = t.source === 'ia' ? 'ia' : 'regles';
+    out.snoozes = Math.round(num(t.snoozes, 0, 999, 0));
+    out.spawnedNext = t.spawnedNext === true;
+    out.spawnedId = typeof t.spawnedId === 'string' && SAFE_ID.test(t.spawnedId) ? t.spawnedId : null;
+    const r = t.recur;
+    if (r && typeof r === 'object') {
+      if (r.freq === 'day') out.recur = { freq: 'day' };
+      else if (r.freq === 'week') out.recur = { freq: 'week', wd: Number.isInteger(r.wd) && r.wd >= 0 && r.wd <= 6 ? r.wd : null };
+      else if (r.freq === 'month') out.recur = { freq: 'month', md: Number.isInteger(r.md) && r.md >= 1 && r.md <= 31 ? r.md : null };
+      else out.recur = null;
+    } else out.recur = null;
+    if (!out.title && !out.deleted) out.title = out.raw.slice(0, 300) || 'Tâche';
+    return Object.assign({}, out); // objet normal, sans prototype piégé
+  }
+  function sanitizeDomain(d, i) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    const id = typeof d.id === 'string' && SAFE_ID.test(d.id) && d.id !== 'autre' ? d.id : null;
+    if (!id) return null;
+    const keywords = Array.isArray(d.keywords) ? d.keywords.filter((k) => typeof k === 'string' && k.trim()).map((k) => k.trim().slice(0, 40)).slice(0, 60) : [];
+    return { id, name: str(d.name, 40).trim() || `Domaine ${i + 1}`, weight: Math.round(num(typeof d.weight === 'string' ? Number(d.weight) : d.weight, 0, 100, 50)), color: typeof d.color === 'string' && HEX.test(d.color) ? d.color : '#94a3b8', keywords };
+  }
+  function sanitizeState(s) {
+    const src = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+    const seen = new Set();
+    const tasks = (Array.isArray(src.tasks) ? src.tasks : []).slice(0, 20000).map(sanitizeTask).filter((t) => t && !seen.has(t.id) && seen.add(t.id));
+    let domains = src.profile && Array.isArray(src.profile.domains) ? src.profile.domains.slice(0, 30).map(sanitizeDomain).filter(Boolean) : [];
+    const ids = new Set(); domains = domains.filter((d) => !ids.has(d.id) && ids.add(d.id));
+    if (!domains.length) domains = JSON.parse(JSON.stringify(DEFAULT_DOMAINS));
+    return { version: 1, tasks, profile: { domains }, settingsUpdatedAt: num(src.settingsUpdatedAt, 0, Date.now() + 86400000, 0) };
+  }
+
+  // ---------- À trancher : les tâches qui traînent ----------
+  function needsDecision(tasks, profile, now) {
+    now = now || new Date();
+    const out = [];
+    for (const t of tasks) {
+      if (t.done || t.deleted || t.recur) continue;
+      const d = daysLeft(t, now);
+      const age = t.createdAt ? (now.getTime() - t.createdAt) / 86400000 : 0;
+      const idle = t.updatedAt ? (now.getTime() - t.updatedAt) / 86400000 : 0;
+      let why = null;
+      if ((t.snoozes || 0) >= 3) why = `reportée ${t.snoozes} fois`;
+      else if (d !== null && d <= -7) why = `en retard de ${-d} jours`;
+      else if (d === null && age >= 21 && idle >= 21) why = `sans date depuis ${Math.round(age)} jours`;
+      if (why) out.push({ task: t, why });
+    }
+    return out.sort((a, b) => score(b.task, profile, now) - score(a.task, profile, now));
   }
 
   // ---------- Reporter en un geste ----------
@@ -566,7 +708,7 @@
   }
 
   const Core = {
-    snoozeDate, suggestKeyword, weekStats, briefingText,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,

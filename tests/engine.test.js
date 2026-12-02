@@ -130,10 +130,10 @@ check('partiel demain = faire maintenant', C.quadrant(T('réviser le partiel dem
 check('vidéo semaine prochaine = planifier', C.quadrant(T('monter la vidéo youtube semaine prochaine'), null, now), 2);
 check('série un jour peut-être = plus tard', C.quadrant(T('regarder une série un jour peut-être'), null, now), 4);
 const set = ['réviser le partiel demain !!', 'rdv dentiste jeudi à 14h30', 'regarder une série un jour peut-être', 'faire les courses'].map(T);
-check('le rdv futur n\'est pas « la prochaine action »', C.nextAction(set, null, { avail: 60, energy: 'normale' }, now).task.title, 'Réviser le partiel demain');
+check('le rdv futur n\'est pas « la prochaine action »', C.nextAction(set, null, { avail: 60, energy: 'normale' }, now).task.title, 'Réviser le partiel');
 check('le plan exclut « plus tard »', C.dayPlan(set, null, now, 6).some((r) => C.quadrant(r.task, null, now) === 4), false);
 
-check('pas de tâche de fond devant une urgence', (() => { const p = C.dayPlan([T('monter la vidéo youtube (2h) semaine prochaine'), T('envoyer le devis au client demain')], null, now, 6); return p[0].task.title; })(), 'Envoyer le devis au client demain');
+check('pas de tâche de fond devant une urgence', (() => { const p = C.dayPlan([T('monter la vidéo youtube (2h) semaine prochaine'), T('envoyer le devis au client demain')], null, now, 6); return p[0].task.title; })(), 'Envoyer le devis au client');
 check('grenouille de fond sans urgence', (() => { const p = C.dayPlan([T('appeler la banque semaine prochaine'), T('monter la vidéo youtube (2h) semaine prochaine')], null, now, 6); return p[0].frog; })(), true);
 
 // 7. Calendrier : lignes ≤ 75 octets (norme RFC 5545)
@@ -154,6 +154,83 @@ check('bilan : faites', st.doneCount, 1);
 check('bilan : minutes', st.doneMinutes, 120);
 check('bilan : en retard', st.overdue, 1);
 check('briefing mentionne le retard', /en retard/.test(C.briefingText([done, late], null, now)), true);
+
+
+// 10. Intitulés nettoyés (la date est rangée à part : pas de « demain » périmé)
+const titles = [
+ ["Réviser le partiel de CRM pour demain !!","Réviser le partiel de CRM"],
+ ["rdv dentiste jeudi à 14h30","Rdv dentiste"],
+ ["Envoyer la réponse à l'appel d'offres Scoping avant vendredi","Envoyer la réponse à l'appel d'offres Scoping"],
+ ["payer la facture d'électricité le 5 décembre","Payer la facture d'électricité"],
+ ["monter la vidéo YouTube (2h) semaine prochaine","Monter la vidéo YouTube"],
+ ["Sport tous les lundis","Sport"],
+ ["payer le loyer le 5 de chaque mois","Payer le loyer"],
+ ["payer le loyer le 5 au plus tard","Payer le loyer"],
+ ["réviser 2h ce soir","Réviser"],
+ ["URGENT envoyer le devis","Envoyer le devis"],
+ ["appeler maman ce week-end","Appeler maman"],
+ ["Demander à Maxime les slides du cours aujourd'hui","Demander à Maxime les slides du cours"],
+ ["Réunion tuteur demain 9h","Réunion tuteur"],
+ ["lire 20 pages","Lire 20 pages"],
+ ["préparer le 1er oral","Préparer le 1er oral"],
+ ["dans 15j relancer le client","Relancer le client"],
+ ["à 18h appeler","Appeler"],
+ ["le 3 janvier rendre le mémoire","Rendre le mémoire"],
+ ["passeport 12/01","Passeport"],
+ ["point hebdo chaque vendredi 9h","Point hebdo"],
+ ["acheter 2 baguettes","Acheter 2 baguettes"],
+ ["demain","Demain"],
+ ["séance de sport 1h30","Séance de sport"],
+ ["regarder le cours (45 min)","Regarder le cours"],
+ ["appeler la banque dans 2h","Appeler la banque"],
+ ["mail au prof d'ici vendredi","Mail au prof"],
+ ["finir le chapitre 3 du livre","Finir le chapitre 3 du livre"],
+ ["rendre le dossier avant le 15","Rendre le dossier"],
+ ["regarder une série un jour peut-être","Regarder une série un jour peut-être"],
+ ["préparer le cours du lundi","Préparer le cours"],
+ ["vite fait appeler Sami","Vite fait appeler Sami"],
+];
+for (const [txt, exp] of titles) check(`intitulé « ${txt} »`, C.analyze(txt, null, now).title, exp);
+check('« vite fait » n\'est pas urgent', C.analyze('vite fait appeler Sami', null, now).urgBonus, 0);
+
+// 11. Énergie automatique selon l'heure
+check('énergie 8h', C.autoEnergy(new Date(2026, 11, 2, 8)), 'haute');
+check('énergie 15h', C.autoEnergy(new Date(2026, 11, 2, 15)), 'normale');
+check('énergie 22h', C.autoEnergy(new Date(2026, 11, 2, 22)), 'basse');
+
+// 12. Une tâche importante sans date remonte avec le temps
+const fresh = T('préparer ma candidature master'); const old = T('préparer ma candidature master');
+old.createdAt = now.getTime() - 30 * 86400000;
+check('vieillissement : plus prioritaire', C.score(old, null, now) > C.score(fresh, null, now), true);
+check('vieillissement plafonné (+12 max)', Math.round(C.score(old, null, now) - C.score(fresh, null, now)), 12);
+check('vieillissement : ne rend pas urgent', C.quadrant(old, null, now), C.quadrant(fresh, null, now));
+
+// 13. Plan du jour qui tient dans le temps restant
+const many = ['réviser le partiel demain (2h)', 'rédiger le rapport demain (2h)', 'envoyer le devis demain', 'payer le loyer demain'].map(T);
+const fit = C.dayPlan(many, null, now, 6, 150);
+check('plan limité au temps dispo', fit.reduce((s, r) => s + r.task.durationMin, 0) <= 150, true);
+check('plan garde au moins une tâche', C.dayPlan([T('réviser le partiel demain (3h)')], null, now, 6, 30).length, 1);
+
+// 14. À trancher
+const stale = T('trier mes photos'); stale.createdAt = stale.updatedAt = now.getTime() - 40 * 86400000;
+const snoozed = T('appeler le garage'); snoozed.snoozes = 3;
+const late7 = T('renvoyer le formulaire'); late7.due = '2026-11-20';
+const freshT = T('acheter du pain');
+const nd = C.needsDecision([stale, snoozed, late7, freshT], null, now).map((x) => x.task.title).sort();
+check('à trancher : les 3 qui traînent', nd, ['Appeler le garage', 'Renvoyer le formulaire', 'Trier mes photos']);
+
+// 15. Niveaux de priorité
+check('niveau 85', C.levelOf(85).key, 'essentiel');
+check('niveau 65', C.levelOf(65).key, 'important');
+check('niveau 30', C.levelOf(30).key, 'secondaire');
+
+// 16. Sécurité : filtrage des données entrantes
+const evil = C.sanitizeState({ profile: { domains: [{ id: 'x"><b>', name: '<i>', color: 'red;background:url(x)', weight: '999' }, { id: 'ok', name: 'OK', color: 'blue', weight: 50 }] }, tasks: [{ id: '__proto__', title: 'x' }, { id: 'a', title: 'A'.repeat(5000), due: 'demain', time: '99:99', durationMin: -3, recur: { freq: 'x' } }, 'texte', null] });
+check('sécurité : id piégé rejeté', evil.profile.domains.map((d) => d.id), ['ok']);
+check('sécurité : couleur assainie', evil.profile.domains[0].color, '#94a3b8');
+check('sécurité : __proto__ rejeté', evil.tasks.map((t) => t.id), ['a']);
+check('sécurité : champs bornés', [evil.tasks[0].title.length, evil.tasks[0].due, evil.tasks[0].time, evil.tasks[0].durationMin, evil.tasks[0].recur], [300, null, null, 1, null]);
+check('sécurité : état vide -> domaines par défaut', C.sanitizeState(null).profile.domains.length, C.DEFAULT_DOMAINS.length);
 
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

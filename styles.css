@@ -235,3 +235,19 @@ kbd { background: var(--surface-2); border: 1px solid var(--line); border-bottom
 .next-card .title[data-edit] { cursor: pointer; }
 .grid-actions { display: grid !important; grid-template-columns: 1fr 1fr; }
 @media (min-width: 700px) { .grid-actions { grid-template-columns: repeat(4, auto); justify-content: start; } }
+
+/* --- Session 3 : à trancher, niveaux, confort de lecture --- */
+html.text-grand { font-size: 112.5%; }
+html.text-tresgrand { font-size: 125%; }
+html.text-grand body, html.text-tresgrand body { font-size: 1rem; }
+body { font-size: 1rem; line-height: 1.5; }
+.t-title { font-weight: 600; line-height: 1.35; }
+.pill { font-size: .76rem; padding: 2px 8px; }
+.next-card .why { line-height: 1.45; }
+.triage { border-left: 5px solid var(--q3); }
+.triage h2 small { display: block; margin: 2px 0 0; }
+.triage-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.triage-item:first-of-type { border-top: 0; }
+.levels { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.fine summary { cursor: pointer; color: var(--muted); font-size: .84rem; margin-top: 10px; }
+.quad details summary { cursor: pointer; padding: 4px 2px 8px; }
