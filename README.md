@@ -30,6 +30,18 @@ Si un classement ne te convient pas, touche la tâche et corrige-la. Sur PC, tu 
 - **Doublons :** si tu redis une tâche déjà dans ta liste, elle n'est pas recréée.
 - **Brouillon :** si l'app se ferme pendant que tu écris, ton texte est conservé.
 
+## Nouveautés (session 2)
+
+- **▶ Mode Focus** : un minuteur plein écran (15, 25 ou 50 min) sur ta prochaine action, avec pause et +5 min. Une alarme sonne à la fin. Si tu fermes l'app, le minuteur reprend où il en était.
+- **Reporter en un geste** : « Demain → » sur la carte du haut, ou dans une tâche « Demain / Ce week-end / Lundi prochain / Sans date », avec un bouton Annuler.
+- **L'app apprend de tes corrections** : si tu changes le domaine d'une tâche (par exemple « Envoyer le truc à Karim » passé dans Alternance), elle te propose d'apprendre « karim » pour ranger les prochaines toute seule.
+- **🔊 Briefing vocal** : l'app te lit ta journée (retards, rendez-vous, priorité, puis la suite).
+- **Bilan des 7 derniers jours** (onglet Tout) : tâches faites, temps de travail, répartition par domaine.
+- **Répétition modifiable** dans chaque tâche (aucune, chaque jour, chaque semaine, chaque mois).
+- **Rappel de sauvegarde** : sans synchronisation, l'app te propose une sauvegarde tous les 7 jours.
+- **Raccourcis clavier (PC)** : `N` vider ma tête, `1` à `4` onglets, `/` rechercher, `F` Focus, `B` briefing, `Ctrl+Entrée` trier, `Échap` fermer. Au clavier, `Entrée` ouvre une tâche et `Espace` la coche.
+- **Tests automatiques** : plus de 100 cas (dates en français, tri, récurrence, calendrier, synchro) sont relancés par GitHub à chaque modification. Pour les lancer toi-même : `node tests/engine.test.js`.
+
 ---
 
 ## Installation (environ 10 minutes, une seule fois)
@@ -105,5 +117,6 @@ Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dan
 - `core.js` : le moteur de tri (dates en français, urgence, importance, quadrants, plan du jour, export calendrier)
 - `app.js` : l'affichage, le stockage, la synchronisation et l'IA optionnelle
 - `sw.js`, `manifest.webmanifest`, `icons/` : l'installation comme app et le fonctionnement hors ligne
+- `tests/engine.test.js` : les tests du moteur ; `.github/workflows/tests.yml` les lance automatiquement
 
 Licence MIT : fais-en ce que tu veux.

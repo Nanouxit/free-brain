@@ -31,6 +31,7 @@
   <main id="app">
     <!-- MAINTENANT -->
     <section id="view-now" class="view active">
+      <div class="banner" id="backupBanner" hidden></div>
       <div class="next-card" id="nextCard"></div>
 
       <div class="context">
@@ -51,7 +52,10 @@
 
       <div class="section-head">
         <h2>Plan du jour <small>6 tâches max · la plus dure d'abord</small></h2>
-        <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
+        <div class="row tight">
+          <button class="btn ghost" id="briefBtn" title="Écouter le résumé de ta journée (raccourci : B)">🔊 Briefing</button>
+          <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
+        </div>
       </div>
       <ol class="plan" id="plan"></ol>
 
@@ -69,6 +73,7 @@
 
     <!-- TOUT -->
     <section id="view-list" class="view">
+      <div class="card stats" id="weekStats"></div>
       <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
       <ul class="tasks" id="allTasks"></ul>
       <details class="done-box" id="doneBox">
@@ -111,6 +116,11 @@
         <label>Modèle <input id="aiModel" autocomplete="off" placeholder="gemini-flash-latest"></label>
         <div class="row"><button class="btn ghost" id="aiTest">Tester la clé</button></div>
         <p class="status" id="aiStatus"></p>
+      </div>
+
+      <div class="card">
+        <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
+        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd>–<kbd>4</kbd> onglets · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
 
       <div class="card">
@@ -157,13 +167,51 @@
         <label>Durée (min) <input id="eDur" type="number" min="1" step="5"></label>
         <label>Domaine <select id="eDomain"></select></label>
       </div>
-      <label>Case <select id="eQuad"></select></label>
+      <div class="snooze" role="group" aria-label="Reporter">
+        <span class="ctx-label">Reporter à</span>
+        <button class="chip" data-snooze="demain">Demain</button>
+        <button class="chip" data-snooze="weekend">Ce week-end</button>
+        <button class="chip" data-snooze="semaine">Lundi prochain</button>
+        <button class="chip" data-snooze="sansdate">Sans date</button>
+      </div>
+      <div class="grid2">
+        <label>Case <select id="eQuad"></select></label>
+        <label>Répétition <select id="eRecur">
+          <option value="">Aucune</option>
+          <option value="day">Chaque jour</option>
+          <option value="week">Chaque semaine</option>
+          <option value="month">Chaque mois</option>
+        </select></label>
+      </div>
       <p class="muted small" id="eWhy"></p>
       <div class="row between">
         <button class="btn ghost danger" id="eDelete">Supprimer</button>
         <button class="btn ghost" id="eIcs">Rappel calendrier</button>
         <button class="btn primary" id="eSave">Enregistrer</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Mode Focus -->
+  <div class="focus-overlay" id="focus" hidden role="dialog" aria-modal="true" aria-labelledby="focusTask">
+    <div class="focus-box">
+      <div class="eyebrow">Mode Focus · une seule chose</div>
+      <div class="focus-task" id="focusTask"></div>
+      <div class="focus-time" id="focusTime" aria-live="off">25:00</div>
+      <div class="row center-row" id="focusLen" role="group" aria-label="Durée">
+        <button class="chip" data-flen="15">15 min</button>
+        <button class="chip" data-flen="25">25 min</button>
+        <button class="chip" data-flen="50">50 min</button>
+      </div>
+      <div class="row center-row">
+        <button class="btn" id="focusPause">Pause</button>
+        <button class="btn ghost" id="focusPlus">+5 min</button>
+      </div>
+      <div class="row center-row">
+        <button class="btn ok" id="focusDone">C'est fait ✓</button>
+        <button class="btn ghost" id="focusStop">Arrêter</button>
+      </div>
+      <p class="muted small center">Téléphone retourné, notifications coupées. Une alarme sonne à la fin.</p>
     </div>
   </div>
 

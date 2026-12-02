@@ -16,7 +16,7 @@
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast("Impossible d'enregistrer sur cet appareil"); return false; } }
 
   let state = lsGet(KEY, null) || { version: 1, tasks: [], profile: { domains: clone(C.DEFAULT_DOMAINS) }, settingsUpdatedAt: 0 };
-  if (!state || typeof state !== 'object') state = { version: 1, tasks: [], settingsUpdatedAt: 0 };
+  if (!state || typeof state !== 'object' || Array.isArray(state)) state = { version: 1, tasks: [], settingsUpdatedAt: 0 };
   if (!Array.isArray(state.tasks)) state.tasks = [];
   state.tasks = state.tasks.filter((t) => t && typeof t === 'object' && t.id);
   if (!state.profile || !Array.isArray(state.profile.domains)) state.profile = { domains: clone(C.DEFAULT_DOMAINS) };
@@ -24,6 +24,7 @@
   let local = Object.assign({ avail: 60, energy: 'normale', sync: {}, ai: { on: false, key: '', model: '' } }, lsGet(LKEY, null) || {});
   if (!local.sync) local.sync = {};
   if (!local.ai) local.ai = { on: false, key: '', model: '' };
+  if (!local.firstUse) { local.firstUse = Date.now(); try { localStorage.setItem(LKEY, JSON.stringify(local)); } catch (e) { /* rien */ } }
   // Demande au navigateur de ne jamais effacer les données de l'app (Chrome/Edge ; iPhone : app sur l'écran d'accueil)
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* facultatif */ }
   const skipped = new Set(); // "pas maintenant" (durée de la session)
@@ -40,12 +41,12 @@
 
   // ---------- Toast ----------
   let toastTimer;
-  function toast(msg, undo) {
+  function toast(msg, undo, label) {
     const el = $('#toast');
     el.textContent = msg;
     if (undo) {
       const b = document.createElement('button');
-      b.className = 'toast-undo'; b.textContent = 'Annuler';
+      b.className = 'toast-undo'; b.textContent = label || 'Annuler';
       b.onclick = () => { undo(); el.classList.remove('show'); };
       el.appendChild(b);
     }
@@ -80,15 +81,18 @@
     if (t.recur) pills.push(`<span class="pill" title="Tâche récurrente">↻ ${t.recur.freq === 'day' ? 'chaque jour' : t.recur.freq === 'week' ? 'chaque semaine' : 'chaque mois'}</span>`);
     if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
     if (opts && opts.frog) pills.unshift('<span class="pill" title="La plus dure en premier (Eat the frog)">🐸 en premier</span>');
-    return `<li class="task" data-id="${esc(t.id)}" style="--q:${C.QUADRANTS[q].color}" ${opts && opts.drag ? 'draggable="true"' : ''}>
+    return `<li class="task" data-id="${esc(t.id)}" tabindex="0" style="--q:${C.QUADRANTS[q].color}" ${opts && opts.drag ? 'draggable="true"' : ''}>
       <button class="check ${t.done ? 'on' : ''}" data-check="${esc(t.id)}" aria-label="${t.done ? 'Rouvrir' : 'Marquer comme fait'}">${t.done ? '✓' : ''}</button>
       <div class="t-body"><div class="t-title">${esc(t.title)}</div><div class="t-meta">${pills.join('')}</div></div>
     </li>`;
   }
 
   // ---------- Vues ----------
+  let currentNextId = null;
   function renderNow() {
     const n = now();
+    currentNextId = null;
+    renderBackupBanner();
     const pool = active().filter((t) => !skipped.has(t.id));
     // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
     const planFirst = C.dayPlan(pool, state.profile, n, 6).find((r) => local.energy !== 'basse' || r.task.durationMin <= 15);
@@ -107,13 +111,15 @@
       card.className = 'next-card';
       card.style.borderLeftColor = Q.color;
       card.innerHTML = `<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
-        <div class="title">${esc(t.title)}${esc(partial)}</div>
+        <div class="title" data-edit="${esc(t.id)}" title="Modifier">${esc(t.title)}${esc(partial)}</div>
         <div class="why">${esc(C.explain(t, state.profile, n))}</div>
-        <div class="actions">
+        <div class="actions grid-actions">
+          <button class="btn primary" data-focus="${esc(t.id)}" title="Raccourci : F">▶ Focus</button>
           <button class="btn ok" data-done-next="${esc(t.id)}">C'est fait ✓</button>
           <button class="btn ghost" data-skip="${esc(t.id)}">Pas maintenant</button>
-          <button class="btn ghost" data-edit="${esc(t.id)}">Modifier</button>
+          <button class="btn ghost" data-snooze-next="${esc(t.id)}">Demain →</button>
         </div>`;
+      currentNextId = t.id;
     }
     $$('[data-avail]').forEach((b) => b.classList.toggle('on', +b.dataset.avail === local.avail));
     $$('[data-energy]').forEach((b) => b.classList.toggle('on', b.dataset.energy === local.energy));
@@ -144,7 +150,21 @@
     }).join('');
   }
 
+  function renderStats() {
+    const st = C.weekStats(state.tasks, state.profile, now());
+    const max = Math.max(1, ...st.byDomain.map((d) => d.minutes));
+    $('#weekStats').innerHTML = `<h2>Tes 7 derniers jours</h2>
+      <div class="kpis">
+        <div class="kpi"><b>${st.doneCount}</b><span>tâches faites</span></div>
+        <div class="kpi"><b>${esc(C.fmtDur(st.doneMinutes) === '?' ? '0' : C.fmtDur(st.doneMinutes))}</b><span>de travail estimé</span></div>
+        <div class="kpi"><b>${st.overdue}</b><span>en retard</span></div>
+      </div>
+      ${st.byDomain.length ? st.byDomain.map((d) => `<div class="bar"><span class="lbl">${esc(d.name)} · ${d.count}</span><span class="track"><span class="fill" style="width:${Math.round((d.minutes / max) * 100)}%;background:${esc(d.color)}"></span></span></div>`).join('') : '<p class="muted">Coche tes premières tâches : ton bilan apparaîtra ici.</p>'}
+      ${st.doneCount ? `<p class="muted small">${st.importantDone} sur ${st.doneCount} étaient importantes ou urgentes.${st.overdue >= 3 ? ' Plusieurs tâches traînent : ouvre-les et utilise « Reporter » ou supprime ce qui n\'a plus de sens.' : ''}</p>` : ''}`;
+  }
+
   function renderList() {
+    renderStats();
     const n = now();
     const q = C.norm($('#search').value);
     const match = (t) => !q || C.norm(t.title).includes(q);
@@ -174,6 +194,15 @@
     $('#aiModel').value = local.ai.model || '';
   }
 
+  function renderBackupBanner() {
+    const el = $('#backupBanner');
+    const last = local.lastBackup || local.firstUse || Date.now();
+    const need = !syncReady() && active().length >= 5 && Date.now() - last > 7 * 86400000 && !(local.bannerSnooze > Date.now());
+    el.hidden = !need;
+    if (need) el.innerHTML = `<b>Tes tâches ne sont que sur cet appareil.</b> Un téléphone perdu = tout perdu. Fais une sauvegarde (10 s) ou active la synchro iPhone ⇄ PC.
+      <div class="row"><button class="btn" data-backup-now>Sauvegarder</button><button class="btn ghost" data-go-settings>Activer la synchro</button><button class="btn ghost" data-banner-later>Plus tard</button></div>`;
+  }
+
   let currentView = 'now';
   function render() {
     if (currentView === 'now') renderNow();
@@ -198,9 +227,15 @@
     let spawned = null;
     if (t.done && t.recur && !t.spawnedNext) {
       // Tâche récurrente : la prochaine occurrence est créée automatiquement
-      spawned = Object.assign(snapshot(t), { id: C.uid(), done: false, doneAt: null, createdAt: Date.now(), updatedAt: Date.now(), due: C.nextOccurrence(t.recur, t.due, now()), manualQuadrant: null, spawnedNext: false });
-      t.spawnedNext = true;
+      const stamp = Date.now();
+      spawned = Object.assign(snapshot(t), { id: C.uid(), done: false, doneAt: null, createdAt: stamp, updatedAt: stamp, due: C.nextOccurrence(t.recur, t.due, now()), manualQuadrant: null, spawnedNext: false, spawnedId: null });
+      t.spawnedNext = true; t.spawnedId = spawned.id;
       state.tasks.push(spawned);
+    } else if (!t.done && t.spawnedId) {
+      // Récurrente rouverte : on retire l'occurrence suivante si elle n'a pas été touchée
+      const nx = byId(t.spawnedId);
+      if (nx && !nx.done && !nx.deleted && nx.updatedAt === nx.createdAt) { nx.deleted = true; nx.title = ''; touch(nx); }
+      t.spawnedNext = false; t.spawnedId = null;
     }
     save(); render();
     if (t.done) {
@@ -224,6 +259,7 @@
     $('#eDomain').innerHTML = state.profile.domains.concat(C.getDomain({ domainId: 'autre' }, { domains: [] })).map((d) => `<option value="${esc(d.id)}" ${d.id === t.domainId ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
     const autoQ = C.quadrant({ ...t, manualQuadrant: null }, state.profile, now());
     $('#eQuad').innerHTML = `<option value="">Automatique (${esc(C.QUADRANTS[autoQ].name)})</option>` + [1, 2, 3, 4].map((q) => `<option value="${q}" ${t.manualQuadrant === q ? 'selected' : ''}>${esc(C.QUADRANTS[q].name)}</option>`).join('');
+    $('#eRecur').value = t.recur ? t.recur.freq : '';
     $('#eWhy').textContent = 'Pourquoi : ' + C.explain(t, state.profile, now());
     openSheet('#editSheet');
   }
@@ -233,9 +269,35 @@
     t.due = $('#eDue').value || null;
     t.time = $('#eTime').value || null;
     t.durationMin = Math.max(1, parseInt($('#eDur').value, 10) || 30);
+    const oldDomain = t.domainId;
     t.domainId = $('#eDomain').value;
     t.manualQuadrant = $('#eQuad').value ? +$('#eQuad').value : null;
-    touch(t); save(); closeSheets(); render(); toast('Enregistré');
+    const rf = $('#eRecur').value;
+    if (!rf) t.recur = null;
+    else if (!t.recur || t.recur.freq !== rf) {
+      const base = t.due ? C.fromYmd(t.due) : now();
+      t.recur = rf === 'week' ? { freq: 'week', wd: base.getDay() } : rf === 'month' ? { freq: 'month', md: base.getDate() } : { freq: 'day' };
+      if (!t.due) t.due = C.ymd(now());
+    }
+    touch(t); save(); closeSheets(); render();
+    // L'app apprend de tes corrections : propose d'ajouter un mot-clé au domaine choisi
+    const dom = state.profile.domains.find((d) => d.id === t.domainId);
+    const word = dom && oldDomain !== t.domainId ? C.suggestKeyword(t.raw || t.title, state.profile.domains) : null;
+    if (word) {
+      toast(`Enregistré. Ranger « ${word} » dans ${dom.name} à l'avenir ?`, () => {
+        dom.keywords.push(word); state.settingsUpdatedAt = Date.now(); save();
+        toast(`Appris : « ${word} » → ${dom.name}`);
+      }, 'Apprendre');
+    } else toast('Enregistré');
+  }
+  function snoozeTask(id, kind) {
+    const t = byId(id); if (!t) return;
+    const before = snapshot(t);
+    t.due = C.snoozeDate(kind, now()); t.time = null;
+    if (t.manualQuadrant === 1) t.manualQuadrant = null;
+    touch(t); save(); closeSheets(); render();
+    const lbl = { demain: 'à demain', weekend: 'au week-end', semaine: 'à lundi prochain', sansdate: 'sans date' }[kind];
+    toast(`Reportée ${lbl}`, () => { Object.assign(t, before); touch(t); save(); render(); });
   }
   function deleteTask(id) {
     const t = byId(id); if (!t) return;
@@ -245,9 +307,91 @@
     toast('Supprimée', () => { Object.assign(t, before); touch(t); save(); render(); });
   }
 
+  // ---------- Mode Focus (minuteur) ----------
+  let focusTick = null;
+  function focusLeft() {
+    const f = local.focus; if (!f) return 0;
+    return f.pausedLeft != null ? f.pausedLeft : Math.max(0, Math.round((f.endAt - Date.now()) / 1000));
+  }
+  function startFocus(id, minutes) {
+    const t = byId(id); if (!t) return;
+    const m = minutes || Math.min(25, Math.max(15, t.durationMin || 25));
+    local.focus = { taskId: id, endAt: Date.now() + m * 60000, pausedLeft: null, len: m };
+    saveLocal();
+    try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* facultatif */ }
+    openFocus();
+  }
+  function openFocus() {
+    const f = local.focus; const t = f && byId(f.taskId);
+    if (!t) { local.focus = null; saveLocal(); return; }
+    $('#focusTask').textContent = t.title;
+    $('#focus').hidden = false;
+    $$('[data-flen]').forEach((b) => b.classList.toggle('on', +b.dataset.flen === f.len));
+    clearInterval(focusTick); focusTick = setInterval(updateFocus, 1000); updateFocus();
+  }
+  function updateFocus() {
+    const f = local.focus; if (!f) return;
+    const left = focusLeft();
+    const txt = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    $('#focusTime').textContent = txt;
+    $('#focusTime').classList.toggle('paused', f.pausedLeft != null);
+    $('#focusPause').textContent = f.pausedLeft != null ? 'Reprendre' : 'Pause';
+    document.title = `${txt} · Focus`;
+    if (left <= 0 && f.pausedLeft == null) focusEnd();
+  }
+  function closeFocus() {
+    clearInterval(focusTick); focusTick = null;
+    local.focus = null; saveLocal();
+    $('#focus').hidden = true; document.title = 'Cerveau Libre';
+  }
+  function beep() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const ctx = new AC();
+      [0, 0.35, 0.7].forEach((t0) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + t0);
+        g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t0 + 0.3);
+        o.start(ctx.currentTime + t0); o.stop(ctx.currentTime + t0 + 0.32);
+      });
+    } catch (e) { /* son indisponible */ }
+  }
+  function focusEnd() {
+    const t = local.focus && byId(local.focus.taskId);
+    clearInterval(focusTick); focusTick = null;
+    local.focus.pausedLeft = 0; saveLocal();
+    $('#focusTime').textContent = 'Terminé';
+    beep();
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) { /* rien */ }
+    try {
+      if (window.Notification && Notification.permission === 'granted' && navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then((r) => r.showNotification('Focus terminé', { body: t ? t.title : '', icon: 'icons/icon-192.png' })).catch(() => {});
+      }
+    } catch (e) { /* rien */ }
+    document.title = '✓ Focus terminé';
+  }
+
+  // ---------- Briefing vocal ----------
+  function briefing() {
+    const synth = window.speechSynthesis;
+    const text = C.briefingText(state.tasks, state.profile, now());
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { toast(text); return; }
+    if (synth.speaking) { synth.cancel(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'fr-FR'; u.rate = 1.02;
+    const v = synth.getVoices().find((x) => /^fr(-|_)FR/i.test(x.lang)) || synth.getVoices().find((x) => /^fr/i.test(x.lang));
+    if (v) u.voice = v;
+    synth.speak(u);
+  }
+
   // ---------- Feuilles ----------
   function openSheet(sel) { $(sel).hidden = false; }
-  function closeSheets() { $$('.sheet-backdrop').forEach((s) => (s.hidden = true)); stopMic(); }
+  function closeSheets() {
+    $$('.sheet-backdrop').forEach((s) => (s.hidden = true)); stopMic();
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.sheet')) document.activeElement.blur();
+  }
 
   // ---------- Vider sa tête ----------
   const DRAFT = 'cerveau-libre.brouillon';
@@ -435,6 +579,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
         if (!put.ok) throw new Error(`écriture refusée (${put.status})`);
         break;
       }
+      local.lastBackup = Date.now(); saveLocal();
       setDot('ok', 'Synchronisé ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
       if (status) { status.className = 'status ok'; status.textContent = 'Synchronisé à ' + new Date().toLocaleTimeString('fr-FR'); }
       if (manual) toast('Synchronisé');
@@ -447,6 +592,16 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       syncing = false;
       if (syncAgain) { syncAgain = false; scheduleSync(); }
     }
+  }
+
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `cerveau-libre-${C.ymd(now())}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    local.lastBackup = Date.now(); saveLocal(); renderBackupBanner();
+    toast('Sauvegarde téléchargée : garde-la dans iCloud Drive ou OneDrive');
   }
 
   // ---------- Événements ----------
@@ -476,6 +631,15 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (e.target.closest('#unskip')) { skipped.clear(); renderNow(); return; }
       const ed = e.target.closest('[data-edit]');
       if (ed) { openEdit(ed.dataset.edit); return; }
+      const fo = e.target.closest('[data-focus]');
+      if (fo) { startFocus(fo.dataset.focus); return; }
+      const sn = e.target.closest('[data-snooze-next]');
+      if (sn) { snoozeTask(sn.dataset.snoozeNext, 'demain'); return; }
+      const sz = e.target.closest('[data-snooze]');
+      if (sz && editingId) { snoozeTask(editingId, sz.dataset.snooze); return; }
+      if (e.target.closest('[data-backup-now]')) { exportBackup(); return; }
+      if (e.target.closest('[data-go-settings]')) { show('settings'); return; }
+      if (e.target.closest('[data-banner-later]')) { local.bannerSnooze = Date.now() + 3 * 86400000; saveLocal(); renderBackupBanner(); return; }
       const li = e.target.closest('.task[data-id]');
       if (li && !e.target.closest('.sheet')) openEdit(li.dataset.id);
     });
@@ -492,6 +656,46 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       toast('Déplacée dans « ' + C.QUADRANTS[t.manualQuadrant].name + ' »');
     });
 
+    // Tâches au clavier : Entrée ouvre la tâche, Espace la coche
+    document.addEventListener('keydown', (e) => {
+      const li = e.target.closest && e.target.closest('.task[data-id]');
+      if (li && e.target === li) {
+        if (e.key === 'Enter') { e.preventDefault(); openEdit(li.dataset.id); }
+        else if (e.key === ' ') { e.preventDefault(); toggleDone(li.dataset.id); }
+      }
+    });
+    // Raccourcis clavier (ordinateur)
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+      if (!$('#focus').hidden || $$('.sheet-backdrop').some((s) => !s.hidden)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'n' || k === '+') { e.preventDefault(); $('#fab').click(); }
+      else if (['1', '2', '3', '4'].includes(k)) show(['now', 'matrix', 'list', 'settings'][+k - 1]);
+      else if (k === '/') { e.preventDefault(); show('list'); $('#search').focus(); }
+      else if (k === 'f') { show('now'); if (currentNextId) startFocus(currentNextId); }
+      else if (k === 'b') briefing();
+    });
+
+    // Mode Focus
+    $('#focusPause').addEventListener('click', () => {
+      const f = local.focus; if (!f) return;
+      if (f.pausedLeft != null) { if (f.pausedLeft <= 0) return; f.endAt = Date.now() + f.pausedLeft * 1000; f.pausedLeft = null; focusTick = focusTick || setInterval(updateFocus, 1000); }
+      else f.pausedLeft = focusLeft();
+      saveLocal(); updateFocus();
+    });
+    $('#focusPlus').addEventListener('click', () => {
+      const f = local.focus; if (!f) return;
+      if (f.pausedLeft != null) f.pausedLeft += 300; else f.endAt = Math.max(f.endAt, Date.now()) + 300000;
+      if (!focusTick) { f.endAt = Date.now() + f.pausedLeft * 1000; f.pausedLeft = null; focusTick = setInterval(updateFocus, 1000); }
+      saveLocal(); updateFocus();
+    });
+    $$('[data-flen]').forEach((b) => b.addEventListener('click', () => { if (local.focus) startFocus(local.focus.taskId, +b.dataset.flen); }));
+    $('#focusDone').addEventListener('click', () => { const id = local.focus && local.focus.taskId; closeFocus(); if (id) { const t = byId(id); if (t && !t.done) toggleDone(id); } });
+    $('#focusStop').addEventListener('click', closeFocus);
+    $('#briefBtn').addEventListener('click', briefing);
+
     $('#eSave').addEventListener('click', saveEdit);
     $('#eDelete').addEventListener('click', () => deleteTask(editingId));
     $('#eIcs').addEventListener('click', () => {
@@ -503,8 +707,12 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
 
     $('#search').addEventListener('input', renderList);
     $('#purgeDone').addEventListener('click', () => {
-      state.tasks.forEach((t) => { if (t.done && !t.deleted) { t.deleted = true; t.title = ''; t.raw = ''; touch(t); } });
-      save(); renderList(); toast('Tâches faites effacées');
+      const done = state.tasks.filter((t) => t.done && !t.deleted);
+      if (!done.length || !confirm(`Effacer définitivement ${done.length} tâche${done.length > 1 ? 's' : ''} faite${done.length > 1 ? 's' : ''} ? (le bilan de la semaine les oubliera aussi)`)) return;
+      const before = done.map(snapshot);
+      done.forEach((t) => { t.deleted = true; t.title = ''; t.raw = ''; touch(t); });
+      save(); renderList();
+      toast('Tâches faites effacées', () => { before.forEach((b) => { const t = byId(b.id); if (t) { Object.assign(t, b); touch(t); } }); save(); renderList(); });
     });
 
     // Réglages : domaines
@@ -554,10 +762,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     });
 
     // Sauvegarde
-    $('#exportJson').addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `cerveau-libre-${C.ymd(now())}.json`; a.click();
-    });
+    $('#exportJson').addEventListener('click', exportBackup);
     $('#importJson').addEventListener('change', async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try {
@@ -578,6 +783,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   bind();
   setupMic();
   show('now');
+  if (local.focus) openFocus();
   if (syncReady()) syncNow(); else setDot('', 'Synchronisation désactivée');
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // Raccourci "?ajout" (ex. raccourci iOS ou épinglage) : ouvre directement la saisie

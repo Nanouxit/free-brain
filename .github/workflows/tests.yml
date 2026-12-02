@@ -1,0 +1,17 @@
+# Relance les tests du moteur de tri à chaque modification du dépôt (gratuit sur un dépôt public).
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  moteur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests du moteur (dates, tri, récurrence, calendrier, synchro)
+        run: TZ=Europe/Paris node tests/engine.test.js

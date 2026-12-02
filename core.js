@@ -390,13 +390,12 @@
     const q1 = ranked.filter((r) => r.q === 1), q2 = ranked.filter((r) => r.q === 2), q3 = ranked.filter((r) => r.q === 3);
     let plan = [...q1, ...q2.slice(0, 2), ...q3.slice(0, 2), ...q2.slice(2), ...q3.slice(2)].slice(0, max);
     // Grenouille = tâche importante la plus longue du plan -> en premier (sauf si une tâche est en retard)
-    // priorité à une grenouille urgente (Q1), sinon de fond (Q2)
+    // Grenouille : la plus longue des urgentes-importantes (Q1). S'il y a des Q1 mais aucune longue,
+    // on ne fait passer aucune tâche de fond devant une urgence. Sans Q1 : la plus longue des Q2.
+    const hasQ1 = plan.some((r) => r.q === 1);
     const frogIdx = plan.reduce((bi, r, i) => {
-      if (r.q > 2 || r.task.durationMin < 45) return bi;
-      if (bi < 0) return i;
-      const b = plan[bi];
-      if (r.q !== b.q) return r.q < b.q ? i : bi;
-      return r.task.durationMin > b.task.durationMin ? i : bi;
+      if (r.q !== (hasQ1 ? 1 : 2) || r.task.durationMin < 45) return bi;
+      return bi < 0 || r.task.durationMin > plan[bi].task.durationMin ? i : bi;
     }, -1);
     const overdueFirst = plan.length && daysLeft(plan[0].task, now) !== null && daysLeft(plan[0].task, now) < 0;
     if (frogIdx > 0 && !overdueFirst) { const [f] = plan.splice(frogIdx, 1); plan.unshift(f); }
@@ -490,7 +489,84 @@
     };
   }
 
+  // ---------- Reporter en un geste ----------
+  // kind : 'demain' | 'weekend' | 'semaine' | 'sansdate' -> 'YYYY-MM-DD' ou null
+  function snoozeDate(kind, now) {
+    const today = startOfDay(now || new Date());
+    const wd = today.getDay();
+    if (kind === 'demain') return ymd(addDays(today, 1));
+    if (kind === 'weekend') return ymd(addDays(today, wd === 6 ? 7 : (6 - wd + 7) % 7 || 7)); // samedi qui vient
+    if (kind === 'semaine') return ymd(addDays(today, ((1 - wd + 7) % 7) || 7)); // lundi qui vient
+    return null;
+  }
+
+  // ---------- Apprendre de tes corrections ----------
+  // Quand tu changes le domaine d'une tâche, propose un mot de l'intitulé à ajouter aux mots-clés.
+  const STOP = new Set(('le la les un une des du de d l a au aux et ou en pour par sur avec sans dans chez ce cet cette ces mon ma mes ton ta tes son sa ses notre votre leur leurs je tu il elle on nous vous ils elles me te se y ne pas plus faire fais fait aller voir avoir etre dois doit falloir faut truc chose machin '
+    + 'demain aujourd hui soir matin midi semaine mois week end lundi mardi mercredi jeudi vendredi samedi dimanche janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre urgent important vite '
+    + 'appeler envoyer repondre payer valider signer relancer imprimer reserver commander confirmer acheter verifier preparer organiser finir terminer commencer reviser rediger ecrire lire regarder penser demander prendre mettre donner rendre').split(' '));
+  function suggestKeyword(raw, domains) {
+    const known = new Set();
+    (domains || []).forEach((d) => (d.keywords || []).forEach((k) => known.add(norm(String(k).replace(/^=/, '')))));
+    const words = String(raw || '').split(/[^A-Za-zÀ-ÿ'-]+/).map((w) => w.replace(/^[ld]'/i, '')).filter(Boolean);
+    const ok = (w) => { const n = norm(w); return n.length >= 3 && !STOP.has(n) && !known.has(n) && !/^\d/.test(n); };
+    // 1) un nom propre (majuscule hors début de phrase) : "Karim", "Scoping"
+    const proper = words.slice(1).find((w) => /^[A-ZÀ-Ý]/.test(w) && ok(w));
+    if (proper) return norm(proper);
+    // 2) sinon le mot le plus long et le plus parlant
+    const cands = words.filter((w) => ok(w) && norm(w).length >= 4).sort((a, b) => b.length - a.length);
+    return cands.length ? norm(cands[0]) : null;
+  }
+
+  // ---------- Bilan des 7 derniers jours ----------
+  function weekStats(tasks, profile, now) {
+    now = now || new Date();
+    const since = now.getTime() - 7 * 86400000;
+    const done = tasks.filter((t) => t.done && !t.deleted && (t.doneAt || 0) >= since);
+    const byDomain = {};
+    for (const t of done) {
+      const d = getDomain(t, profile);
+      byDomain[d.id] = byDomain[d.id] || { name: d.name, color: d.color, count: 0, minutes: 0 };
+      byDomain[d.id].count++; byDomain[d.id].minutes += t.durationMin || 0;
+    }
+    const act = tasks.filter((t) => !t.done && !t.deleted);
+    return {
+      doneCount: done.length,
+      doneMinutes: done.reduce((s, t) => s + (t.durationMin || 0), 0),
+      byDomain: Object.values(byDomain).sort((a, b) => b.minutes - a.minutes),
+      overdue: act.filter((t) => { const d = daysLeft(t, now); return d !== null && d < 0; }).length,
+      importantDone: done.filter((t) => { const q = quadrant(t, profile, now); return q <= 2; }).length,
+      added: tasks.filter((t) => !t.deleted && (t.createdAt || 0) >= since).length,
+    };
+  }
+
+  // ---------- Briefing vocal (texte à lire à voix haute) ----------
+  function briefingText(tasks, profile, now) {
+    now = now || new Date();
+    const h = now.getHours();
+    const hello = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
+    const act = tasks.filter((t) => !t.done && !t.deleted);
+    if (!act.length) return `${hello}. Ta liste est vide. Profite, ou vide ta tête si quelque chose arrive.`;
+    const late = act.filter((t) => { const d = daysLeft(t, now); return d !== null && d < 0; });
+    const today = act.filter((t) => t.due === ymd(now) && t.time).sort((a, b) => a.time.localeCompare(b.time));
+    const plan = dayPlan(tasks, profile, now, 6);
+    const parts = [`${hello}.`];
+    if (late.length) parts.push(`${late.length} tâche${late.length > 1 ? 's sont' : ' est'} en retard.`);
+    if (today.length) parts.push('Rendez-vous du jour : ' + today.map((t) => `${t.title} à ${t.time.replace(':00', ' heures').replace(':', ' heures ')}`).join(', puis ') + '.');
+    if (plan.length) {
+      parts.push(`Ta priorité : ${plan[0].task.title}.`);
+      const next = plan.slice(1).filter((r) => !r.task.time).slice(0, 3);
+      if (next.length) parts.push('Ensuite : ' + next.map((r) => r.task.title).join(', puis ') + '.');
+      const total = plan.reduce((s, r) => s + (r.task.durationMin || 0), 0);
+      const hh = Math.floor(total / 60), mm = total % 60;
+      const spoken = hh ? `${hh} heure${hh > 1 ? 's' : ''}${mm ? ' ' + mm : ''}` : `${mm} minutes`;
+      parts.push(`Le plan du jour représente environ ${spoken}.`);
+    }
+    return parts.join(' ');
+  }
+
   const Core = {
+    snoozeDate, suggestKeyword, weekStats, briefingText,
     norm, splitDump, parseWhen, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,
