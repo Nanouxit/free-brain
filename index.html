@@ -23,8 +23,8 @@
     <div class="brand"><span class="logo" aria-hidden="true">◐</span> Cerveau Libre</div>
     <nav class="tabs" role="tablist">
       <button class="tab active" data-view="now" role="tab">Maintenant</button>
+      <button class="tab" data-view="list" role="tab">Agenda</button>
       <button class="tab" data-view="matrix" role="tab">Matrice</button>
-      <button class="tab" data-view="list" role="tab">Tout</button>
       <button class="tab" data-view="settings" role="tab" aria-label="Réglages">Réglages</button>
     </nav>
     <span id="syncDot" class="sync-dot" title="Synchronisation désactivée"></span>
@@ -35,6 +35,12 @@
     <section id="view-now" class="view active">
       <div class="banner" id="backupBanner" hidden></div>
       <div class="next-card" id="nextCard"></div>
+
+      <div class="section-head" id="upcomingHead">
+        <h2>Prochaines échéances</h2>
+        <button class="btn ghost" data-go-agenda>Tout l'agenda →</button>
+      </div>
+      <div class="upcoming" id="upcoming"></div>
 
       <div class="context">
         <div class="ctx-group" role="group" aria-label="Temps disponible">
@@ -78,14 +84,17 @@
 
     <!-- TOUT -->
     <section id="view-list" class="view">
-      <div class="card stats" id="weekStats"></div>
-      <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
+      <div class="row between agenda-head">
+        <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
+        <button class="btn" id="allToCal" title="Toutes les échéances et périodes, avec rappels, dans ton calendrier">📅 Tout dans mon calendrier</button>
+      </div>
       <ul class="tasks" id="allTasks"></ul>
       <details class="done-box" id="doneBox">
         <summary>Fait (<span id="doneCount">0</span>)</summary>
         <ul class="tasks done" id="doneTasks"></ul>
         <button class="btn ghost danger" id="purgeDone">Effacer les tâches faites</button>
       </details>
+      <div class="card stats" id="weekStats"></div>
     </section>
 
     <!-- RÉGLAGES -->
@@ -135,7 +144,7 @@
 
       <div class="card">
         <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
-        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd>–<kbd>4</kbd> onglets · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
+        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
 
       <div class="card">
@@ -158,8 +167,12 @@
         <h2 id="dumpTitle">Vide ta tête</h2>
         <button class="icon-btn" data-close aria-label="Fermer">✕</button>
       </div>
-      <p class="muted">Une chose par ligne (ou des phrases). Écris comme tu parles : « réviser CRM pour demain », « payer loyer le 5/12 », « rdv dentiste jeudi à 14h30 », « (30 min) », « urgent », « un jour peut-être »…</p>
-      <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;appeler maman ce week-end&#10;regarder une série un jour peut-être"></textarea>
+      <p class="muted">Une chose par ligne, écrite comme tu parles. L'app comprend :<br>
+        <b>échéances</b> « pour demain », « avant vendredi », « le 15 », « le 5 décembre », « à 14h30 » ·
+        <b>périodes</b> « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier » ·
+        <b>à partir de</b> « à partir du 8 relancer les clients » ·
+        <b>répétitions</b> « tous les lundis » · <b>durées</b> « (30 min) » · « urgent », « un jour peut-être ».</p>
+      <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;maman part le 26 décembre et revient le 2 janvier&#10;stage du 5 au 9 janvier&#10;regarder une série un jour peut-être"></textarea>
       <div class="row between">
         <button class="btn ghost" id="micBtn" hidden>🎤 Dicter</button>
         <span class="muted small" id="micHint">Astuce iPhone : touche le micro du clavier pour dicter.</span>
@@ -177,7 +190,12 @@
       </div>
       <label>Intitulé <input id="eTitle" maxlength="300"></label>
       <div class="grid2">
-        <label>Échéance <input id="eDue" type="date"></label>
+        <label>Début <small>(facultatif)</small> <input id="eStart" type="date"></label>
+        <label>Échéance / fin <input id="eDue" type="date"></label>
+        <label>Type <select id="eKind">
+          <option value="tache">Tâche à faire</option>
+          <option value="periode">Période (absence, vacances, stage…)</option>
+        </select></label>
         <label>Heure <input id="eTime" type="time"></label>
         <label>Durée (min) <input id="eDur" type="number" min="1" step="5"></label>
         <label>Domaine <select id="eDomain"></select></label>

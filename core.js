@@ -274,12 +274,131 @@
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
 
+  // ---------- Périodes : « du 26 décembre au 2 janvier », « part le… revient le… », « à partir du 8 » ----------
+  // Normalisation qui conserve les positions (pour retirer la plage de l'intitulé)
+  const normKeep = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`´]/g, "'");
+  const MONTHS_RE = 'janvier|janv|jan|fevrier|fevr|fev|mars|avril|avr|mai|juin|juillet|juil|aout|septembre|sept|sep|octobre|oct|novembre|nov|decembre|dec';
+  const WD_RE = 'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche';
+  const TOK = `(?:(?:le|ce) )?(?:\\d{1,2}[/.-]\\d{1,2}(?:[/.-]\\d{2,4})?|(?:1er|\\d{1,2})(?![/.\\-]?\\d)(?! ?h\\b)(?: (?:${MONTHS_RE})\\.?(?: \\d{4})?)?|(?:${WD_RE})(?: prochain)?|apres-demain|demain|aujourd'hui)`;
+  const PERIOD_KW = /\b(part|pars|partons|partent|partira|depart|revient|reviens|revenons|reviennent|reviendra|rentre|rentres|rentrons|rentrent|retour|absent|absente|absents|absence|vacances|conges|conge|voyage|sejour|deplacement|stage|salon|seminaire|ferme|fermeture|greve|hospitalise|hospitalisee|indisponible|en visite|festival|colo|camp)\b/;
+  // Une date isolée -> { date } ou { day } (jour seul, mois à déduire)
+  function parseTok(tok, now) {
+    const today = startOfDay(now);
+    let s = tok.replace(/^(?:le|ce) /, '').trim();
+    let m;
+    if (s === "aujourd'hui") return { date: today };
+    if (s === 'demain') return { date: addDays(today, 1) };
+    if (s === 'apres-demain') return { date: addDays(today, 2) };
+    if ((m = s.match(new RegExp(`^(${WD_RE})( prochain)?$`)))) {
+      let diff = (WEEKDAYS[m[1]] - today.getDay() + 7) % 7; if (m[2] && diff === 0) diff = 7;
+      return { date: addDays(today, diff) };
+    }
+    if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/))) {
+      if (+m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > 31) return null;
+      const y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : today.getFullYear();
+      let d = new Date(y, +m[2] - 1, +m[1]);
+      if (!m[3] && d < today) d = new Date(y + 1, +m[2] - 1, +m[1]);
+      return { date: d, explicitYear: !!m[3] };
+    }
+    if ((m = s.match(new RegExp(`^(1er|\\d{1,2})(?: (${MONTHS_RE})\\.?(?: (\\d{4}))?)?$`)))) {
+      const day = m[1] === '1er' ? 1 : +m[1];
+      if (day < 1 || day > 31) return null;
+      if (!m[2]) return { day };
+      const y = m[3] ? +m[3] : today.getFullYear();
+      let d = new Date(y, MONTHS[m[2]] - 1, day);
+      if (!m[3] && d < today) d = new Date(y + 1, MONTHS[m[2]] - 1, day);
+      return { date: d, explicitYear: !!m[3] };
+    }
+    return null;
+  }
+  // Deux bornes -> dates de début et de fin cohérentes
+  function resolveRange(a, b, now) {
+    const today = startOfDay(now);
+    if (!a || !b) return null;
+    let s, e;
+    if (a.date && b.date) {
+      s = a.date; e = b.date;
+      if (e < s && !b.explicitYear) { e = new Date(e); let guard = 0; while (e < s && guard++ < 60) e = addDays(e, 7); }
+    } else if (!a.date && b.date) {
+      e = b.date; s = new Date(e.getFullYear(), e.getMonth(), a.day);
+      if (s > e) s = new Date(e.getFullYear(), e.getMonth() - 1, a.day);
+    } else if (a.date && !b.date) {
+      s = a.date; e = new Date(s.getFullYear(), s.getMonth(), b.day);
+      if (e < s) e = new Date(s.getFullYear(), s.getMonth() + 1, b.day);
+    } else {
+      s = new Date(today.getFullYear(), today.getMonth(), a.day);
+      if (s < today) s = new Date(today.getFullYear(), today.getMonth() + 1, a.day);
+      e = new Date(s.getFullYear(), s.getMonth(), b.day);
+      if (e < s) e = new Date(s.getFullYear(), s.getMonth() + 1, b.day);
+    }
+    if (!s || !e || e < s || (e - s) / 86400000 > 366) return null;
+    return { start: ymd(s), end: ymd(e) };
+  }
+  function parseRange(raw, now) {
+    now = now || new Date();
+    const src = String(raw || '').normalize('NFC');
+    const t = normKeep(src);
+    const isPeriod = PERIOD_KW.test(t);
+    let m;
+    const done = (a, b, span, kind) => {
+      const r = resolveRange(parseTok(a, now), parseTok(b, now), now);
+      return r ? Object.assign(r, { kind: kind || (isPeriod ? 'periode' : 'fenetre'), span }) : null;
+    };
+    // « X part le 26 décembre et revient le 2 janvier »
+    const dep = t.match(/\b(part|pars|partons|partent|partira|s'en va|decolle)\b/);
+    const ret = t.match(/\b(revient|reviens|revenons|reviennent|reviendra|rentre|rentres|rentrons|rentrent|retour)\b/);
+    if (dep && ret && ret.index > dep.index) {
+      const a = t.slice(dep.index).match(new RegExp(`\\b(${TOK})`));
+      const b = t.slice(ret.index).match(new RegExp(`\\b(${TOK})`));
+      if (a && b && dep.index + a.index < ret.index) {
+        const r = done(a[1], b[1], [dep.index, src.length], 'periode');
+        if (r) { r.subject = src.slice(0, dep.index).trim(); r.departure = true; return r; }
+      }
+    }
+    // « du 5 au 9 janvier », « depuis le 3 jusqu'au 10 », « à partir du 8 jusqu'au 12 »
+    const pats = [
+      new RegExp(`\\b(?:du|depuis le|depuis|a partir du|a partir de|a compter du) (${TOK}) (?:au|jusqu'au|jusqu'a|jusqu'a|a) (${TOK})(?![\\w])`),
+      new RegExp(`\\bentre (?:le )?(${TOK}) et (?:le )?(${TOK})(?![\\w])`),
+      new RegExp(`\\bde (${TOK}) a (${TOK})(?![\\w])`),
+    ];
+    for (let i = 0; i < pats.length; i++) {
+      if ((m = t.match(pats[i]))) {
+        if (i === 2 && /^\d/.test(m[1].replace(/^(le|ce) /, '')) && /^\d/.test(m[2].replace(/^(le|ce) /, '')) && !new RegExp(MONTHS_RE).test(m[0])) continue; // « de 9 à 12 » = des heures
+        const r = done(m[1], m[2], [m.index, m.index + m[0].length]);
+        if (r) return r;
+      }
+    }
+    // « à partir du 8 », « dès lundi » : la tâche n'apparaît qu'à cette date
+    if ((m = t.match(new RegExp(`\\b(?:a partir (?:du|de|d')|a compter (?:du|de)|des le|des) ?(${TOK})(?![\\w])`)))) {
+      const tok = parseTok(m[1], now);
+      if (tok && (tok.date || tok.day) && !(/^des \d/.test(m[0]) && !tok.date)) {
+        let d = tok.date;
+        if (!d) { d = new Date(now.getFullYear(), now.getMonth(), tok.day); if (d < startOfDay(now)) d = new Date(now.getFullYear(), now.getMonth() + 1, tok.day); }
+        return { start: ymd(d), end: null, kind: 'debut', span: [m.index, m.index + m[0].length] };
+      }
+    }
+    return null;
+  }
+
   // ---------- Analyse d'une ligne -> tâche ----------
   function analyze(raw, profile, now) {
     now = now || new Date();
     const domains = (profile && profile.domains) || DEFAULT_DOMAINS;
     const t = ' ' + norm(raw) + ' ';
     const when = parseWhen(raw, now);
+    const range = parseRange(raw, now);
+    let start = null, kind = 'tache', rawForTitle = raw, periodTitle = null;
+    if (range) {
+      const src = String(raw).normalize('NFC');
+      rawForTitle = (src.slice(0, range.span[0]) + ' ' + src.slice(range.span[1])).trim() || src;
+      start = range.start;
+      if (range.kind === 'debut') { if (when.due === start) { when.due = null; when.time = null; } }
+      else { when.due = range.end; when.time = null; if (range.kind === 'periode') kind = 'periode'; }
+      if (range.departure) {
+        const subj = range.subject.replace(/[,;:]+$/, '').trim();
+        periodTitle = !subj || /^(je|j'|moi)$/i.test(subj) ? 'Mon déplacement' : `${subj.charAt(0).toUpperCase() + subj.slice(1)} en déplacement`;
+      }
+    }
     const dur = parseDuration(raw);
     const domain = detectDomain(raw, domains);
     const recur = parseRecurrence(raw);
@@ -301,7 +420,7 @@
 
     const task = {
       id: uid(),
-      title: cleanTitle(raw, { due: when.due, time: when.time, durationExplicit: dur.explicit }).slice(0, 300),
+      title: (periodTitle || cleanTitle(rawForTitle, { due: when.due, time: when.time, durationExplicit: dur.explicit })).slice(0, 300),
       raw: String(raw),
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -315,6 +434,8 @@
       urgBonus,
       delegate,
       recur,
+      start,
+      kind,
       manualQuadrant: null,
       source: 'regles',
     };
@@ -327,8 +448,11 @@
     const ms = fromYmd(task.due) - startOfDay(now || new Date());
     return Math.round(ms / 86400000);
   }
+  // Une grosse tâche doit commencer plus tôt : 1 jour d'avance par tranche de 2 h de travail
+  const leadDays = (task) => Math.floor((task.durationMin || 0) / 120);
   function urgency(task, now) {
-    const d = daysLeft(task, now);
+    const raw = daysLeft(task, now);
+    const d = raw === null || raw < 0 || task.kind === 'periode' ? raw : Math.max(0, raw - leadDays(task));
     let u;
     if (d === null) u = 15;
     else if (d < 0) u = 100;
@@ -378,8 +502,10 @@
   function explain(task, profile, now) {
     const parts = [];
     const d = daysLeft(task, now);
+    if (task.start && notStarted(task, now)) parts.push(`commence ${fmtDay(task.start)}`);
     if (d !== null) parts.push(d < 0 ? `en retard de ${-d} j` : d === 0 ? "échéance aujourd'hui" : d === 1 ? 'échéance demain' : `échéance dans ${d} j`);
     else parts.push('pas de date');
+    if (d !== null && d > 0 && leadDays(task) > 0) parts.push(`${leadDays(task)} j de préparation prévus`);
     if ((task.urgBonus || 0) > 0) parts.push('signalé urgent');
     const dom = getDomain(task, profile);
     parts.push(`${dom.name} · ${levelOf(dom.weight).name.toLowerCase()}`);
@@ -394,6 +520,91 @@
     if (min < 60) return `${min} min`;
     const h = Math.floor(min / 60), r = min % 60;
     return r ? `${h} h ${pad(r)}` : `${h} h`;
+  }
+
+  const isPeriod = (t) => t && t.kind === 'periode';
+  function notStarted(t, now) { return !!(t && t.start && fromYmd(t.start) > startOfDay(now || new Date())); }
+  function periodStatus(t, now) {
+    const today = startOfDay(now || new Date());
+    if (t.start && fromYmd(t.start) > today) return 'avenir';
+    if (t.due && fromYmd(t.due) < today) return 'fini';
+    return 'encours';
+  }
+  // Une tâche est « à faire » si ce n'est ni une période, ni une tâche qui n'a pas encore commencé
+  function isActionable(t, now) { return !t.done && !t.deleted && !isPeriod(t) && !notStarted(t, now); }
+  const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const JOURS_COURTS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+  function fmtDay(s, withWeekday) {
+    const d = fromYmd(s);
+    return (withWeekday === false ? '' : JOURS_COURTS[d.getDay()] + ' ') + d.getDate() + (d.getDate() === 1 ? 'er' : '') + ' ' + MOIS_COURTS[d.getMonth()];
+  }
+  // Compte à rebours affichable : niveau (couleur) + libellé + précision
+  function deadlineInfo(t, now) {
+    now = now || new Date();
+    if (isPeriod(t)) {
+      const st = periodStatus(t, now);
+      const span = t.start ? `${fmtDay(t.start)} → ${fmtDay(t.due)}` : `jusqu'au ${fmtDay(t.due)}`;
+      if (st === 'encours') { const left = daysLeft(t, now); return { level: 'period-now', label: 'En cours', sub: left === 0 ? "se termine aujourd'hui" : left === 1 ? 'se termine demain' : `fin dans ${left} j`, span }; }
+      if (st === 'fini') return { level: 'later', label: 'Terminé', sub: span, span };
+      const n = Math.round((fromYmd(t.start) - startOfDay(now)) / 86400000);
+      return { level: n <= 1 ? 'soon' : n <= 7 ? 'week' : 'later', label: n === 1 ? 'Demain' : `Dans ${n} j`, sub: span, span };
+    }
+    if (notStarted(t, now)) return { level: 'later', label: `Dès le ${fmtDay(t.start, false)}`, sub: t.due ? `échéance ${fmtDay(t.due)}` : '' };
+    const d = daysLeft(t, now);
+    if (d === null) return null;
+    const when = fmtDay(t.due) + (t.time ? ` · ${t.time.replace(':', 'h')}` : '');
+    if (d < 0) return { level: 'late', label: 'En retard', sub: `${-d} j · ${fmtDay(t.due)}` };
+    if (d === 0) return { level: 'today', label: "Aujourd'hui", sub: t.time ? t.time.replace(':', 'h') : fmtDay(t.due) };
+    if (d === 1) return { level: 'soon', label: 'Demain', sub: when };
+    if (d <= 3) return { level: 'soon', label: `J-${d}`, sub: when };
+    if (d <= 7) return { level: 'week', label: `J-${d}`, sub: when };
+    return { level: 'later', label: `J-${d}`, sub: when };
+  }
+  // Date de tri d'un élément (échéance, ou début d'une période à venir)
+  function sortDate(t, now) {
+    if (isPeriod(t)) return periodStatus(t, now) === 'avenir' ? t.start : ymd(now);
+    if (notStarted(t, now)) return t.start;
+    return t.due;
+  }
+  // Agenda : tout ce qui est en cours, groupé par échéance
+  function agendaGroups(tasks, profile, now) {
+    now = now || new Date();
+    const groups = [
+      { key: 'retard', label: 'En retard', items: [] },
+      { key: 'encours', label: 'Périodes en cours', items: [] },
+      { key: 'aujourdhui', label: "Aujourd'hui", items: [] },
+      { key: 'demain', label: 'Demain', items: [] },
+      { key: 'semaine', label: 'Dans les 7 jours', items: [] },
+      { key: 'prochaine', label: 'Dans 8 à 14 jours', items: [] },
+      { key: 'plustard', label: 'Plus tard', items: [] },
+      { key: 'sansdate', label: 'Sans échéance', items: [] },
+    ];
+    const G = Object.fromEntries(groups.map((g) => [g.key, g]));
+    for (const t of tasks) {
+      if (t.done || t.deleted) continue;
+      if (isPeriod(t) && periodStatus(t, now) === 'fini') continue;
+      if (isPeriod(t) && periodStatus(t, now) === 'encours') { G.encours.items.push(t); continue; }
+      const sd = sortDate(t, now);
+      if (!sd) { G.sansdate.items.push(t); continue; }
+      const n = Math.round((fromYmd(sd) - startOfDay(now)) / 86400000);
+      (n < 0 ? G.retard : n === 0 ? G.aujourdhui : n === 1 ? G.demain : n <= 7 ? G.semaine : n <= 14 ? G.prochaine : G.plustard).items.push(t);
+    }
+    for (const g of groups) {
+      g.items.sort((a, b) => {
+        const da = sortDate(a, now) || '9999', db = sortDate(b, now) || '9999';
+        if (da !== db) return da < db ? -1 : 1;
+        if ((a.time || '') !== (b.time || '')) return (a.time || '99') < (b.time || '99') ? -1 : 1;
+        return score(b, profile, now) - score(a, profile, now);
+      });
+    }
+    return groups.filter((g) => g.items.length);
+  }
+  // Les prochaines échéances (bandeau) : retards d'abord, puis par date
+  function upcoming(tasks, now, max) {
+    now = now || new Date();
+    return tasks.filter((t) => !t.done && !t.deleted && (isPeriod(t) ? periodStatus(t, now) !== 'fini' : !!t.due || notStarted(t, now)))
+      .sort((a, b) => (sortDate(a, now) < sortDate(b, now) ? -1 : sortDate(a, now) > sortDate(b, now) ? 1 : (a.time || '99') < (b.time || '99') ? -1 : 1))
+      .slice(0, max || 8);
   }
 
   // Rendez-vous à heure fixe pas encore commencé : ce n'est pas "la prochaine chose à faire"
@@ -416,7 +627,7 @@
     now = now || new Date();
     const avail = (opts && opts.avail) || 60;
     const energy = (opts && opts.energy) || 'normale';
-    const active = tasks.filter((x) => !x.done && !x.deleted && !isFutureAppointment(x, now));
+    const active = tasks.filter((x) => isActionable(x, now) && !isFutureAppointment(x, now));
     if (!active.length) return null;
     const ranked = active.map((x) => {
       let s = score(x, profile, now);
@@ -437,7 +648,7 @@
   function dayPlan(tasks, profile, now, max, capacityMin) {
     now = now || new Date();
     max = max || 6;
-    const active = tasks.filter((x) => !x.done && !x.deleted && !(x.time && x.due && x.due !== ymd(now)));
+    const active = tasks.filter((x) => isActionable(x, now) && !(x.time && x.due && x.due !== ymd(now)));
     const ranked = active
       .map((x) => ({ task: x, q: quadrant(x, profile, now), s: score(x, profile, now) }))
       .filter((r) => r.q !== 4)
@@ -490,7 +701,7 @@
     for (const e of events) {
       lines.push('BEGIN:VEVENT', `UID:${e.uid}@agenda-cerveau-libre`, `DTSTAMP:${stamp}`);
       if (e.allDay) {
-        lines.push(`DTSTART;VALUE=DATE:${icsDate(e.start)}`, `DTEND;VALUE=DATE:${icsDate(addDays(e.start, 1))}`);
+        lines.push(`DTSTART;VALUE=DATE:${icsDate(e.start)}`, `DTEND;VALUE=DATE:${icsDate(addDays(e.start, e.days || 1))}`);
       } else {
         const end = new Date(e.start.getTime() + (e.durationMin || 30) * 60000);
         lines.push(`DTSTART:${icsLocal(e.start)}`, `DTEND:${icsLocal(end)}`);
@@ -520,6 +731,27 @@
     // journée entière : rappel la veille à 18 h (si important) et le jour même à 9 h
     const alarms = q <= 2 ? [360, -540] : [-540];
     return { uid: task.id, title: task.title, desc, start: day, allDay: true, alarms };
+  }
+
+  // Une période -> un événement sur plusieurs jours (rappel la veille à 18 h) + un rappel le dernier jour
+  function periodToEvents(t) {
+    const s = fromYmd(t.start || t.due), e = fromYmd(t.due);
+    const days = Math.round((e - s) / 86400000) + 1;
+    const evs = [{ uid: t.id, title: t.title, desc: `Du ${fmtDay(t.start || t.due)} au ${fmtDay(t.due)}`, start: s, allDay: true, days, alarms: [360] }];
+    if (days > 1) evs.push({ uid: t.id + '-fin', title: (/déplacement/i.test(t.title) ? 'Retour : ' : 'Fin : ') + t.title.replace(/ en déplacement$/i, ''), desc: '', start: e, allDay: true, alarms: [-540] });
+    return evs;
+  }
+  // Toutes les échéances à venir -> un seul fichier calendrier
+  function allDeadlineEvents(tasks, profile, now) {
+    now = now || new Date();
+    const evs = [];
+    for (const t of tasks) {
+      if (t.done || t.deleted) continue;
+      if (isPeriod(t)) { if (periodStatus(t, now) !== 'fini') evs.push(...periodToEvents(t)); continue; }
+      if (t.due && daysLeft(t, now) >= 0) evs.push(taskToEvent(t, profile, now));
+      if (notStarted(t, now)) evs.push({ uid: t.id + '-debut', title: '▶ Commencer : ' + t.title, desc: t.due ? `Échéance ${fmtDay(t.due)}` : '', start: fromYmd(t.start), allDay: true, alarms: [-540] });
+    }
+    return evs;
   }
 
   // Plan du jour -> blocs horaires consécutifs (time-blocking), rappel au début de chaque bloc
@@ -585,6 +817,10 @@
     out.source = t.source === 'ia' ? 'ia' : 'regles';
     out.snoozes = Math.round(num(t.snoozes, 0, 999, 0));
     out.spawnedNext = t.spawnedNext === true;
+    out.start = typeof t.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.start) ? t.start : null;
+    out.kind = t.kind === 'periode' ? 'periode' : 'tache';
+    if (out.kind === 'periode' && !out.due) out.kind = 'tache';
+    if (out.start && out.due && out.start > out.due) out.start = null;
     out.spawnedId = typeof t.spawnedId === 'string' && SAFE_ID.test(t.spawnedId) ? t.spawnedId : null;
     const r = t.recur;
     if (r && typeof r === 'object') {
@@ -618,7 +854,7 @@
     now = now || new Date();
     const out = [];
     for (const t of tasks) {
-      if (t.done || t.deleted || t.recur) continue;
+      if (t.done || t.deleted || t.recur || isPeriod(t) || notStarted(t, now)) continue;
       const d = daysLeft(t, now);
       const age = t.createdAt ? (now.getTime() - t.createdAt) / 86400000 : 0;
       const idle = t.updatedAt ? (now.getTime() - t.updatedAt) / 86400000 : 0;
@@ -671,7 +907,7 @@
       byDomain[d.id] = byDomain[d.id] || { name: d.name, color: d.color, count: 0, minutes: 0 };
       byDomain[d.id].count++; byDomain[d.id].minutes += t.durationMin || 0;
     }
-    const act = tasks.filter((t) => !t.done && !t.deleted);
+    const act = tasks.filter((t) => isActionable(t, now));
     return {
       doneCount: done.length,
       doneMinutes: done.reduce((s, t) => s + (t.durationMin || 0), 0),
@@ -687,13 +923,23 @@
     now = now || new Date();
     const h = now.getHours();
     const hello = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
-    const act = tasks.filter((t) => !t.done && !t.deleted);
-    if (!act.length) return `${hello}. Ta liste est vide. Profite, ou vide ta tête si quelque chose arrive.`;
+    const act = tasks.filter((t) => isActionable(t, now));
+    const periods = tasks.filter((t) => !t.deleted && isPeriod(t));
+    const startSoon = periods.filter((t) => t.start === ymd(now) || t.start === ymd(addDays(now, 1)));
+    const endSoon = periods.filter((t) => t.due === ymd(now) || t.due === ymd(addDays(now, 1)));
+    const periodLines = [
+      ...startSoon.map((t) => `${t.title} commence ${t.start === ymd(now) ? "aujourd'hui" : 'demain'}.`),
+      ...endSoon.map((t) => `${t.title} se termine ${t.due === ymd(now) ? "aujourd'hui" : 'demain'}.`),
+    ];
+    if (!act.length) return `${hello}. ${periodLines.join(' ')} Ta liste est vide. Profite, ou vide ta tête si quelque chose arrive.`.replace(/\s+/g, ' ');
     const late = act.filter((t) => { const d = daysLeft(t, now); return d !== null && d < 0; });
     const today = act.filter((t) => t.due === ymd(now) && t.time).sort((a, b) => a.time.localeCompare(b.time));
     const plan = dayPlan(tasks, profile, now, 6);
     const parts = [`${hello}.`];
     if (late.length) parts.push(`${late.length} tâche${late.length > 1 ? 's sont' : ' est'} en retard.`);
+    parts.push(...periodLines);
+    const soon = act.filter((t) => { const d = daysLeft(t, now); return d !== null && d >= 1 && d <= 3; });
+    if (soon.length) parts.push(`Échéances proches : ${soon.slice(0, 3).map((t) => `${t.title}, ${daysLeft(t, now) === 1 ? 'demain' : 'dans ' + daysLeft(t, now) + ' jours'}`).join(' ; ')}.`);
     if (today.length) parts.push('Rendez-vous du jour : ' + today.map((t) => `${t.title} à ${t.time.replace(':00', ' heures').replace(':', ' heures ')}`).join(', puis ') + '.');
     if (plan.length) {
       parts.push(`Ta priorité : ${plan[0].task.title}.`);
@@ -708,6 +954,7 @@
   }
 
   const Core = {
+    parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
     snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,

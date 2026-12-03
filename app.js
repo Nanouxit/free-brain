@@ -48,6 +48,7 @@
   function saveLocal() { lsSet(LKEY, local); }
   const now = () => new Date();
   const active = () => state.tasks.filter((t) => !t.deleted && !t.done);
+  const actionable = () => state.tasks.filter((t) => C.isActionable(t, new Date()));
   const byId = (id) => state.tasks.find((t) => t.id === id);
   function touch(t) { t.updatedAt = Date.now(); }
 
@@ -67,25 +68,33 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2600);
   }
   const snapshot = (t) => JSON.parse(JSON.stringify(t));
+  // Annuler : remet la tâche exactement dans son état d'avant (y compris les champs ajoutés depuis)
+  function restore(t, before) {
+    Object.keys(t).forEach((k) => { if (!(k in before)) delete t[k]; });
+    Object.assign(t, before);
+  }
 
   // ---------- Rendu d'une tâche ----------
-  function dueLabel(t) {
-    const d = C.daysLeft(t, now());
-    if (d === null) return null;
-    let s;
-    if (d < 0) s = `en retard (${-d} j)`;
-    else if (d === 0) s = "aujourd'hui";
-    else if (d === 1) s = 'demain';
-    else if (d < 7) s = C.fromYmd(t.due).toLocaleDateString('fr-FR', { weekday: 'long' });
-    else s = C.fromYmd(t.due).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-    return { s: s + (t.time ? ` · ${t.time.replace(':', 'h')}` : ''), late: d < 0 };
+  function dueChip(t, big) {
+    if (t.done) return '';
+    const di = C.deadlineInfo(t, now());
+    if (!di) return '';
+    const sub = C.isPeriod(t) && di.level !== 'period-now' ? '' : di.sub; // période : les dates sont déjà dans la carte
+    return `<div class="due-chip lvl-${esc(di.level)}${big ? ' big' : ''}" title="${esc(di.span || di.sub || '')}"><b>${esc(di.label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
   }
   function taskHTML(t, opts) {
-    const q = C.quadrant(t, state.profile, now());
+    const n = now();
     const dom = C.getDomain(t, state.profile);
-    const dl = dueLabel(t);
     const pills = [];
-    if (dl) pills.push(`<span class="pill${dl.late ? ' late' : ''}">${esc(dl.s)}</span>`);
+    if (C.isPeriod(t)) {
+      return `<li class="task period" data-id="${esc(t.id)}" tabindex="0">
+        <span class="period-ico" aria-hidden="true">📅</span>
+        <div class="t-body"><div class="t-title">${esc(t.title)}</div><div class="t-meta"><span class="pill">${esc(t.start ? C.fmtDay(t.start) + ' → ' + C.fmtDay(t.due) : 'jusqu\'au ' + C.fmtDay(t.due))}</span><span class="pill">période</span></div></div>
+        ${dueChip(t)}
+      </li>`;
+    }
+    const q = C.quadrant(t, state.profile, n);
+    if (C.notStarted(t, n) && t.due) pills.push(`<span class="pill">échéance ${esc(C.fmtDay(t.due))}</span>`);
     pills.push(`<span class="pill">${esc(C.fmtDur(t.durationMin))}</span>`);
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
@@ -95,6 +104,7 @@
     return `<li class="task" data-id="${esc(t.id)}" tabindex="0" style="--q:${C.QUADRANTS[q].color}" ${opts && opts.drag ? 'draggable="true"' : ''}>
       <button class="check ${t.done ? 'on' : ''}" data-check="${esc(t.id)}" aria-label="${t.done ? 'Rouvrir' : 'Marquer comme fait'}">${t.done ? '✓' : ''}</button>
       <div class="t-body"><div class="t-title">${esc(t.title)}</div><div class="t-meta">${pills.join('')}</div></div>
+      ${dueChip(t)}
     </li>`;
   }
 
@@ -104,6 +114,7 @@
     const n = now();
     currentNextId = null;
     renderBackupBanner();
+    renderUpcoming();
     const pool = active().filter((t) => !skipped.has(t.id));
     // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
     const energy = energyNow();
@@ -111,7 +122,7 @@
     const best = planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy }, n);
     const card = $('#nextCard');
     if (!best) {
-      const any = active().length;
+      const any = actionable().length;
       card.className = 'next-card empty';
       card.innerHTML = any
         ? `<div class="eyebrow">Rien d'autre pour l'instant</div><div class="title">Tu as tout passé.</div><div class="actions" style="justify-content:center"><button class="btn" id="unskip">Revoir les tâches passées</button></div>`
@@ -122,7 +133,7 @@
       const partial = t.durationMin > local.avail ? ` — avance dessus ${C.fmtDur(local.avail)}` : '';
       card.className = 'next-card';
       card.style.borderLeftColor = Q.color;
-      card.innerHTML = `<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
+      card.innerHTML = `${dueChip(t, true)}<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
         <div class="title" data-edit="${esc(t.id)}" title="Modifier">${esc(t.title)}${esc(partial)}</div>
         <div class="why">${esc(C.explain(t, state.profile, n))}</div>
         <div class="actions grid-actions">
@@ -155,16 +166,31 @@
     $('#planToCal').hidden = !plan.length;
 
     const planIds = new Set(plan.map((r) => r.task.id));
-    const quick = active().filter((t) => t.durationMin <= 10 && !planIds.has(t.id) && C.quadrant(t, state.profile, n) !== 4)
+    const quick = actionable().filter((t) => t.durationMin <= 10 && !planIds.has(t.id) && C.quadrant(t, state.profile, n) !== 4)
       .sort((a, b) => C.score(b, state.profile, n) - C.score(a, state.profile, n)).slice(0, 5);
     $('#quick').innerHTML = quick.map((t) => taskHTML(t)).join('');
     $('#quickHead').hidden = !quick.length;
   }
 
+  function renderUpcoming() {
+    const n = now();
+    const list = C.upcoming(state.tasks, n, 8);
+    const el = $('#upcoming');
+    $('#upcomingHead').hidden = !list.length;
+    el.innerHTML = list.map((t) => {
+      const di = C.deadlineInfo(t, n) || { level: 'later', label: '', sub: '' };
+      return `<button class="up-item lvl-${esc(di.level)}" data-edit="${esc(t.id)}">
+        <b class="up-when">${esc(di.label)}</b>
+        <span class="up-title">${C.isPeriod(t) ? '📅 ' : ''}${esc(t.title)}</span>
+        <span class="up-sub">${esc(C.isPeriod(t) ? di.span : di.sub)}</span>
+      </button>`;
+    }).join('');
+  }
+
   function renderMatrix() {
     const n = now();
     const groups = { 1: [], 2: [], 3: [], 4: [] };
-    for (const t of active()) groups[C.quadrant(t, state.profile, n)].push(t);
+    for (const t of actionable()) groups[C.quadrant(t, state.profile, n)].push(t);
     $('#matrix').innerHTML = [1, 2, 3, 4].map((q) => {
       const Q = C.QUADRANTS[q];
       const list = groups[q].sort((a, b) => C.score(b, state.profile, n) - C.score(a, state.profile, n));
@@ -196,8 +222,10 @@
     const n = now();
     const q = C.norm($('#search').value);
     const match = (t) => !q || C.norm(t.title).includes(q);
-    const act = active().filter(match).sort((a, b) => C.score(b, state.profile, n) - C.score(a, state.profile, n));
-    $('#allTasks').innerHTML = act.length ? act.map((t) => taskHTML(t)).join('') : '<li class="muted">Aucune tâche.</li>';
+    const groups = C.agendaGroups(active().filter(match), state.profile, n);
+    $('#allTasks').innerHTML = groups.length
+      ? groups.map((g) => `<li class="group-h g-${esc(g.key)}"><span>${esc(g.label)}</span><small>${g.items.length}</small></li>${g.items.map((t) => taskHTML(t)).join('')}`).join('')
+      : `<li class="muted">${q ? 'Aucun résultat.' : 'Rien à venir. Touche + pour vider ta tête.'}</li>`;
     const done = state.tasks.filter((t) => t.done && !t.deleted && match(t)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
     $('#doneCount').textContent = done.length;
     $('#doneTasks').innerHTML = done.slice(0, 100).map((t) => taskHTML(t)).join('');
@@ -252,7 +280,7 @@
     if (kind === 'demain') { t.due = C.snoozeDate('demain', now()); t.time = null; }
     else { t.due = null; t.time = null; t.manualQuadrant = 4; }
     t.snoozes = 0; touch(t); save(); render();
-    toast(kind === 'demain' ? 'Prévue demain' : 'Rangée dans « Plus tard »', () => { Object.assign(t, before); touch(t); save(); render(); });
+    toast(kind === 'demain' ? 'Prévue demain' : 'Rangée dans « Plus tard »', () => { restore(t, before); touch(t); save(); render(); });
   }
 
   function renderBackupBanner() {
@@ -302,7 +330,7 @@
     if (t.done) {
       const label = spawned ? `Fait ✓ · prochaine : ${C.fromYmd(spawned.due).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' })}` : 'Fait ✓';
       toast(label, () => {
-        Object.assign(t, before); touch(t);
+        restore(t, before); touch(t);
         if (spawned) { spawned.deleted = true; spawned.title = ''; touch(spawned); }
         save(); render();
       });
@@ -315,6 +343,9 @@
     editingId = id;
     $('#eTitle').value = t.title;
     $('#eDue').value = t.due || '';
+    $('#eStart').value = t.start || '';
+    $('#eKind').value = C.isPeriod(t) ? 'periode' : 'tache';
+    $('#editSheet').classList.toggle('is-period', C.isPeriod(t));
     $('#eTime').value = t.time || '';
     $('#eDur').value = t.durationMin || 30;
     $('#eDomain').innerHTML = state.profile.domains.concat(C.getDomain({ domainId: 'autre' }, { domains: [] })).map((d) => `<option value="${esc(d.id)}" ${d.id === t.domainId ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
@@ -327,7 +358,12 @@
   function saveEdit() {
     const t = byId(editingId); if (!t) return;
     t.title = $('#eTitle').value.trim() || t.title;
-    t.due = $('#eDue').value || null;
+    const kind = $('#eKind').value === 'periode' ? 'periode' : 'tache';
+    const st = $('#eStart').value || null, du = $('#eDue').value || null;
+    if (kind === 'periode' && !du) { toast('Indique la date de fin de la période'); return; }
+    if (st && du && st > du) { toast('Le début doit être avant l\'échéance'); return; }
+    t.kind = kind; t.start = st;
+    t.due = du;
     t.time = $('#eTime').value || null;
     t.durationMin = Math.max(1, parseInt($('#eDur').value, 10) || 30);
     const oldDomain = t.domainId;
@@ -359,14 +395,14 @@
     if (t.manualQuadrant === 1) t.manualQuadrant = null;
     touch(t); save(); closeSheets(); render();
     const lbl = { demain: 'à demain', weekend: 'au week-end', semaine: 'à lundi prochain', sansdate: 'sans date' }[kind];
-    toast(`Reportée ${lbl}`, () => { Object.assign(t, before); touch(t); save(); render(); });
+    toast(`Reportée ${lbl}`, () => { restore(t, before); touch(t); save(); render(); });
   }
   function deleteTask(id) {
     const t = byId(id); if (!t) return;
     const before = snapshot(t);
     t.deleted = true; t.title = ''; t.raw = ''; touch(t); // "pierre tombale" pour la synchro
     save(); closeSheets(); render();
-    toast('Supprimée', () => { Object.assign(t, before); touch(t); save(); render(); });
+    toast('Supprimée', () => { restore(t, before); touch(t); save(); render(); });
   }
 
   // ---------- Mode Focus (minuteur) ----------
@@ -493,10 +529,11 @@
     try { localStorage.removeItem(DRAFT); } catch (e) { /* rien */ }
     closeSheets();
     const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
-    tasks.forEach((t) => counts[C.quadrant(t, state.profile, n)]++);
+    const nPeriods = tasks.filter((t) => C.isPeriod(t)).length;
+    tasks.filter((t) => !C.isPeriod(t)).forEach((t) => counts[C.quadrant(t, state.profile, n)]++);
     show('now');
     if (!tasks.length) { toast(dup ? `Rien de nouveau : ${dup} tâche${dup > 1 ? 's' : ''} déjà dans ta liste` : 'Rien à ajouter'); return; }
-    toast(`${dup ? `${dup} doublon${dup > 1 ? 's' : ''} ignoré${dup > 1 ? 's' : ''} · ` : ''}${viaAI ? '✨ IA · ' : ''}${tasks.length} tâche${tasks.length > 1 ? 's' : ''} triée${tasks.length > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard`);
+    toast(`${dup ? `${dup} doublon${dup > 1 ? 's' : ''} ignoré${dup > 1 ? 's' : ''} · ` : ''}${viaAI ? '✨ IA · ' : ''}${tasks.length - nPeriods} tâche${tasks.length - nPeriods > 1 ? 's' : ''} triée${tasks.length - nPeriods > 1 ? 's' : ''} · ${counts[1]} maintenant · ${counts[2]} à planifier · ${counts[3]} à expédier · ${counts[4]} plus tard${nPeriods ? ` · ${nPeriods} période${nPeriods > 1 ? 's' : ''} dans l'agenda` : ''}`);
   }
 
   // Dictée (Chrome/Edge sur Windows ; sur iPhone le micro du clavier fait le même travail)
@@ -530,6 +567,12 @@
     const a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  function allToCalendar() {
+    const evs = C.allDeadlineEvents(state.tasks, state.profile, now());
+    if (!evs.length) { toast('Aucune échéance à venir'); return; }
+    downloadICS(evs, 'mes-echeances.ics');
+    toast(`${evs.length} rappel${evs.length > 1 ? 's' : ''} prêt${evs.length > 1 ? 's' : ''} : ouvre le fichier et ajoute-les à ton calendrier`);
   }
   function planToCalendar() {
     const n = now();
@@ -583,9 +626,9 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     const ids = new Set(state.profile.domains.map((d) => d.id).concat('autre'));
     for (const r of out) {
       const t = tasks[r.i]; if (!t) continue;
-      if (typeof r.title === 'string' && r.title.trim()) t.title = r.title.trim().slice(0, 200);
+      if (typeof r.title === 'string' && r.title.trim() && !C.isPeriod(t)) t.title = r.title.trim().slice(0, 200);
       // Dates : l'IA ne peut ajouter une date que si ton texte en contient un indice, et jamais dans le passé
-      const cue = C.hasDateCue(t.raw);
+      const cue = C.hasDateCue(t.raw) && !t.start && !C.isPeriod(t);
       if (/^\d{4}-\d{2}-\d{2}$/.test(r.due || '') && cue && !t.recur && r.due >= C.ymd(n) && r.due <= C.ymd(C.addDays(n, 400))) t.due = r.due;
       if (/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time || '') && cue && !t.time) t.time = r.time;
       if (Number.isFinite(r.durationMin) && r.durationMin > 0) t.durationMin = Math.round(Math.min(r.durationMin, 600));
@@ -682,6 +725,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $$('[data-avail]').forEach((b) => b.addEventListener('click', () => { local.avail = +b.dataset.avail; saveLocal(); renderNow(); }));
     $$('[data-energy]').forEach((b) => b.addEventListener('click', () => { local.energy = b.dataset.energy; saveLocal(); renderNow(); }));
     $('#planToCal').addEventListener('click', planToCalendar);
+    $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
     document.addEventListener('click', (e) => {
@@ -708,6 +752,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (sz && editingId) { snoozeTask(editingId, sz.dataset.snooze); return; }
       if (e.target.closest('[data-backup-now]')) { exportBackup(); return; }
       if (e.target.closest('[data-go-settings]')) { show('settings'); return; }
+      if (e.target.closest('[data-go-agenda]')) { show('list'); return; }
       if (e.target.closest('[data-banner-later]')) { local.bannerSnooze = Date.now() + 3 * 86400000; saveLocal(); renderBackupBanner(); return; }
       const li = e.target.closest('.task[data-id]');
       if (li && !e.target.closest('.sheet')) openEdit(li.dataset.id);
@@ -741,7 +786,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (!$('#focus').hidden || $$('.sheet-backdrop').some((s) => !s.hidden)) return;
       const k = e.key.toLowerCase();
       if (k === 'n' || k === '+') { e.preventDefault(); $('#fab').click(); }
-      else if (['1', '2', '3', '4'].includes(k)) show(['now', 'matrix', 'list', 'settings'][+k - 1]);
+      else if (['1', '2', '3', '4'].includes(k)) show(['now', 'list', 'matrix', 'settings'][+k - 1]);
       else if (k === '/') { e.preventDefault(); show('list'); $('#search').focus(); }
       else if (k === 'f') { show('now'); if (currentNextId) startFocus(currentNextId); }
       else if (k === 'b') briefing();
@@ -772,7 +817,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const t = byId(editingId); if (!t) return;
       if (!t.due && !$('#eDue').value) { toast("Choisis d'abord une échéance"); return; }
       saveEdit();
-      downloadICS([C.taskToEvent(t, state.profile, now())], 'rappel.ics');
+      downloadICS(C.isPeriod(t) ? C.periodToEvents(t) : [C.taskToEvent(t, state.profile, now())], 'rappel.ics');
     });
 
     $('#search').addEventListener('input', renderList);
@@ -782,7 +827,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const before = done.map(snapshot);
       done.forEach((t) => { t.deleted = true; t.title = ''; t.raw = ''; touch(t); });
       save(); renderList();
-      toast('Tâches faites effacées', () => { before.forEach((b) => { const t = byId(b.id); if (t) { Object.assign(t, b); touch(t); } }); save(); renderList(); });
+      toast('Tâches faites effacées', () => { before.forEach((b) => { const t = byId(b.id); if (t) { restore(t, b); touch(t); } }); save(); renderList(); });
     });
 
     // Réglages : domaines
@@ -859,7 +904,17 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     setInterval(() => { if (document.visibilityState === 'visible' && currentView !== 'settings') render(); }, 5 * 60000);
   }
 
+  // Les périodes terminées depuis plus de 2 jours sont rangées toutes seules dans « Fait »
+  function archivePeriods() {
+    const n = now(); let changed = false;
+    for (const t of state.tasks) {
+      if (C.isPeriod(t) && !t.done && !t.deleted && t.due && C.daysLeft(t, n) < -2) { t.done = true; t.doneAt = Date.now(); touch(t); changed = true; }
+    }
+    if (changed) save();
+  }
+
   // ---------- Démarrage ----------
+  archivePeriods();
   bind();
   setupMic();
   show('now');

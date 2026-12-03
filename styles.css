@@ -251,3 +251,57 @@ body { font-size: 1rem; line-height: 1.5; }
 .levels { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .fine summary { cursor: pointer; color: var(--muted); font-size: .84rem; margin-top: 10px; }
 .quad details summary { cursor: pointer; padding: 4px 2px 8px; }
+
+/* --- Session 4 : échéances au premier plan, périodes, agenda --- */
+:root { --period: #0f9d8a; --soon: #d9730d; }
+@media (prefers-color-scheme: dark) { :root { --soon: #f0913a; } }
+.task { align-items: center; }
+.task .check { align-self: flex-start; }
+.due-chip { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 74px; max-width: 120px; padding: 6px 8px; border-radius: 12px; text-align: center; line-height: 1.15; background: var(--surface-2); color: var(--muted); }
+.due-chip b { font-size: .92rem; font-weight: 800; white-space: nowrap; }
+.due-chip span { font-size: .7rem; margin-top: 2px; opacity: .9; }
+.due-chip.big { position: absolute; top: 14px; right: 14px; min-width: 88px; }
+.due-chip.big b { font-size: 1.05rem; }
+.next-card { position: relative; }
+.next-card .eyebrow, .next-card .title, .next-card .why { padding-right: 96px; }
+@media (max-width: 400px) { .next-card .eyebrow, .next-card .title, .next-card .why { padding-right: 0; } .due-chip.big { position: static; display: inline-flex; flex-direction: row; gap: 6px; margin-bottom: 8px; } .due-chip.big span { margin: 0; } }
+.lvl-late { background: var(--q1); color: #fff; }
+.lvl-today { background: color-mix(in srgb, var(--q1) 16%, var(--surface)); color: var(--q1); box-shadow: inset 0 0 0 1.5px var(--q1); }
+.lvl-soon { background: color-mix(in srgb, var(--soon) 15%, var(--surface)); color: var(--soon); }
+.lvl-week { background: color-mix(in srgb, var(--q2) 12%, var(--surface)); color: var(--q2); }
+.lvl-later { background: var(--surface-2); color: var(--muted); }
+.lvl-period-now { background: color-mix(in srgb, var(--period) 15%, var(--surface)); color: var(--period); }
+.task.period { border-left: 5px dashed var(--period); }
+.period-ico { font-size: 20px; width: 24px; text-align: center; align-self: flex-start; }
+/* Bandeau prochaines échéances */
+.upcoming { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 10px; margin: 0 -2px 6px; -webkit-overflow-scrolling: touch; }
+.up-item { scroll-snap-align: start; flex: 0 0 168px; text-align: left; border: 0; border-radius: 14px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; box-shadow: var(--shadow); font: inherit; color: var(--text); background: var(--surface); border-top: 4px solid var(--line); }
+.up-item.lvl-late { border-top-color: var(--q1); background: var(--surface); color: var(--text); }
+.up-item.lvl-today { border-top-color: var(--q1); box-shadow: var(--shadow); background: var(--surface); color: var(--text); }
+.up-item.lvl-soon { border-top-color: var(--soon); background: var(--surface); color: var(--text); }
+.up-item.lvl-week { border-top-color: var(--q2); background: var(--surface); color: var(--text); }
+.up-item.lvl-period-now { border-top-color: var(--period); background: var(--surface); color: var(--text); }
+.up-item.lvl-later { background: var(--surface); color: var(--text); }
+.up-when { font-size: 1.05rem; font-weight: 800; }
+.up-item.lvl-late .up-when, .up-item.lvl-today .up-when { color: var(--q1); }
+.up-item.lvl-soon .up-when { color: var(--soon); }
+.up-item.lvl-week .up-when { color: var(--q2); }
+.up-item.lvl-period-now .up-when { color: var(--period); }
+.up-item.lvl-later .up-when { color: var(--muted); }
+.up-title { font-weight: 600; font-size: .9rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.up-sub { font-size: .74rem; color: var(--muted); }
+/* Agenda */
+.agenda-head { margin: 0 0 12px; flex-wrap: nowrap; }
+.agenda-head .search { margin: 0; flex: 1; min-width: 0; }
+.agenda-head .btn { white-space: nowrap; }
+@media (max-width: 560px) { .agenda-head { flex-wrap: wrap; } .agenda-head .btn { width: 100%; } }
+.group-h { list-style: none; display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 2px; font-weight: 800; font-size: .95rem; }
+.group-h:first-child { margin-top: 0; }
+.group-h small { font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 99px; padding: 1px 9px; font-size: .75rem; }
+.group-h.g-retard { color: var(--q1); }
+.group-h.g-aujourdhui { color: var(--q1); }
+.group-h.g-demain { color: var(--soon); }
+.group-h.g-semaine { color: var(--q2); }
+.group-h.g-encours { color: var(--period); }
+.group-h.g-sansdate, .group-h.g-plustard, .group-h.g-prochaine { color: var(--muted); }
+#editSheet label small { font-weight: 400; }

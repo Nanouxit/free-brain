@@ -1,5 +1,19 @@
 # Historique des versions
 
+## Version 4 : les échéances au premier plan, périodes « du… au… »
+
+- **Compte à rebours sur chaque tâche** : une pastille colorée à droite (rouge En retard, orange Aujourd'hui/Demain/J-2, bleu dans la semaine, gris plus tard). La carte « Ta prochaine action » l'affiche en grand.
+- **Bandeau « Prochaines échéances »** sous la prochaine action : les 8 prochaines dates, à faire défiler du doigt. Un toucher ouvre la tâche.
+- **Onglet Agenda** (remplace « Tout ») : tes tâches rangées par date (En retard, En cours, Aujourd'hui, Demain, Dans les 7 jours, Dans 8 à 14 jours, Plus tard, Sans date), avec recherche.
+- **Périodes d'un point A à un point B** : « Ma mère part le 26 décembre et revient le 2 janvier » devient « Ma mère en déplacement », du 26 déc. au 2 janv., avec le statut Dans n j / En cours / Terminé. Comprend aussi « du 5 au 9 janvier », « du 24/12 au 02/01 », « entre le 12 et le 14 » et « de lundi à mercredi ». Les périodes ne sont pas des tâches : elles ne prennent pas la place de ta prochaine action ni de ta matrice, et s'archivent seules une fois terminées.
+- **« À partir du… »** : une tâche qui ne peut pas commencer avant une date reste invisible jusque-là, puis apparaît toute seule.
+- **Temps de préparation** : une tâche longue devient urgente plus tôt (1 jour d'avance par tranche de 2 h de travail).
+- **Tout dans mon calendrier** : un seul bouton exporte toutes tes échéances et périodes. Une période devient un événement sur plusieurs jours, avec un rappel la veille du départ et un « Retour : … » le dernier jour.
+- **Fiche d'une tâche** : champs Début, Échéance/fin et Type (tâche ou période), avec vérification (le début doit précéder la fin).
+- **Correctif** : « Annuler » remet désormais une tâche exactement dans son état d'avant (les compteurs de report n'étaient pas toujours remis à zéro).
+
+---
+
 ## Version 3 : moins de décisions, tri plus intelligent, sécurité
 
 - **Intitulés propres** : « Réviser le partiel pour demain !! » devient « Réviser le partiel ». La date, l'heure, la durée et l'urgence sont rangées à part et affichées en pastilles. Résultat : plus de « demain » périmé le lendemain.

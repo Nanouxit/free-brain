@@ -33,11 +33,13 @@ async def main():
         t=await T(); ok('Focus : « C\'est fait » coche la tâche', any(x['done'] for x in t))
         # 2 Reporter depuis la carte
         title=await pg.inner_text('#nextCard .title')
+        tid=await pg.get_attribute('[data-snooze-next]','data-snooze-next')
+        before=[x for x in await T() if x['id']==tid][0]
         await pg.click('[data-snooze-next]'); await pg.wait_for_timeout(200)
         t=await T(); tt=[x for x in t if x['title'] in title]
         ok('Reporter à demain (carte)', tt and tt[0]['due']==await pg.evaluate("Core.snoozeDate('demain', new Date())"), tt and tt[0]['due'])
         await pg.click('.toast-undo'); await pg.wait_for_timeout(150)
-        t=await T(); tt=[x for x in t if x['title'] in title]; ok('Reporter : Annuler', tt and tt[0]['due']!=await pg.evaluate("Core.snoozeDate('demain', new Date())"))
+        t=await T(); tt=[x for x in t if x['id']==tid]; ok('Reporter : Annuler (date et compteur restaurés)', tt and tt[0]['due']==before['due'] and tt[0].get('snoozes',0)==before.get('snoozes',0), (before.get('due'), tt and tt[0]['due'], tt and tt[0].get('snoozes')))
         # 3 Reporter depuis la fiche + récurrence modifiable
         await pg.click('.tab[data-view=list]')
         await pg.locator('#allTasks .task', has_text='courses').click()
@@ -71,8 +73,8 @@ async def main():
         await pg.click('.toast-undo'); await pg.wait_for_timeout(150)
         t=await T(); ok('Purge annulable', any(x['done'] and not x.get('deleted') for x in t))
         # 8 Raccourcis clavier
-        await pg.click('body', position={'x':5,'y':300}); await pg.keyboard.press('2'); await pg.wait_for_timeout(100)
-        ok('Raccourci 2 = matrice', await pg.evaluate("document.getElementById('view-matrix').classList.contains('active')"))
+        await pg.click('body', position={'x':5,'y':300}); await pg.keyboard.press('3'); await pg.wait_for_timeout(100)
+        ok('Raccourci 3 = matrice', await pg.evaluate("document.getElementById('view-matrix').classList.contains('active')"))
         await pg.keyboard.press('n'); await pg.wait_for_timeout(100); ok('Raccourci N = saisie', not await pg.locator('#dumpSheet').is_hidden())
         await pg.keyboard.press('Escape'); await pg.keyboard.press('/'); await pg.wait_for_timeout(100)
         ok('Raccourci / = recherche', await pg.evaluate("document.activeElement.id")=='search')

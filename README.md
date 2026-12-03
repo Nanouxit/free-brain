@@ -2,7 +2,7 @@
 
 **Vide ta tête, l'appli trie pour toi.**
 
-Tu écris (ou tu dictes) tout ce que tu as à faire, en vrac. Cerveau Libre le range tout seul selon la matrice d'Eisenhower (urgent / important), te dit **quoi faire maintenant** et prépare un plan du jour qui tient dans ta journée.
+Tu écris (ou tu dictes) tout ce que tu as à faire, en vrac. Cerveau Libre le range tout seul selon la matrice d'Eisenhower (urgent / important), **met tes échéances en avant** (compte à rebours J-2, En retard…), te dit **quoi faire maintenant** et prépare un plan du jour qui tient dans ta journée.
 Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même hors ligne.
 
 👉 **[Ouvrir l'application](https://nanouxit.github.io/free-brain/)** &nbsp;·&nbsp; [![Tests](https://github.com/Nanouxit/free-brain/actions/workflows/tests.yml/badge.svg)](https://github.com/Nanouxit/free-brain/actions/workflows/tests.yml)
@@ -12,17 +12,21 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 ## Ce qu'elle fait
 
 - **Tri automatique** : chaque tâche reçoit une case (Faire maintenant, Planifier, Expédier/déléguer, Plus tard) à partir de sa date, de son domaine de vie et des mots qui signalent un enjeu. L'urgence se recalcule chaque jour.
+- **Échéances au premier plan** : chaque tâche affiche un compte à rebours coloré (En retard, Aujourd'hui, Demain, J-3…). Le bandeau « Prochaines échéances » et l'onglet **Agenda** (En retard, En cours, Aujourd'hui, Demain, Dans les 7 jours…) montrent tout d'un coup d'œil.
+- **Périodes « du… au… »** : « Ma mère part le 26 décembre et revient le 2 janvier » ou « Stage du 5 au 9 janvier » deviennent une période avec son début, sa fin et son statut (Dans 3 j, En cours, Terminé). Une période n'encombre pas ta liste de tâches et s'archive toute seule une fois finie.
+- **« À partir du… »** : une tâche qui ne peut pas commencer avant une date reste cachée jusque-là.
 - **Une seule prochaine action**, avec la raison du choix, adaptée au temps disponible et à l'énergie (réglée automatiquement selon l'heure).
 - **Plan du jour** : 6 tâches au maximum, qui tiennent dans le temps restant, la plus dure en premier (méthode Ivy Lee + *Eat the frog*). Il peut être envoyé dans le calendrier, et chaque créneau sonne à l'heure.
 - **Zéro charge de décision** : tâches récurrentes, reports en un geste, et une carte « À trancher » pour ce qui traîne.
 - **Elle apprend** : quand tu corriges le domaine d'une tâche, elle retient le mot-clé pour la prochaine fois.
+- **Tout dans mon calendrier** : un bouton exporte toutes les échéances et périodes (avec rappels, dont un la veille d'un départ) vers le calendrier de l'iPhone ou d'Outlook.
 - **Mode Focus**, briefing vocal, bilan de la semaine, synchronisation iPhone ⇄ PC facultative, tri par IA facultatif.
 
 ## Comment elle est construite
 
 - **Application web installable (PWA)** en HTML, CSS et JavaScript, **sans aucune dépendance ni serveur**. Elle est hébergée gratuitement sur GitHub Pages et les données restent sur l'appareil.
 - **Moteur de tri en français** (`core.js`) : il comprend les dates, les heures, les durées, les répétitions et les domaines, et il est déterministe, donc il marche sans IA.
-- **Qualité et sécurité** : plus de 150 tests automatiques relancés par GitHub à chaque modification, des scénarios testés dans un vrai navigateur, un pentest (fichiers piégés, injections, textes géants) et une politique de sécurité du contenu (CSP).
+- **Qualité et sécurité** : près de 200 tests automatiques relancés par GitHub à chaque modification, des scénarios testés dans un vrai navigateur, un pentest (fichiers piégés, injections, textes géants) et une politique de sécurité du contenu (CSP).
 - **Conception** : Naël Younes (besoin, règles de tri, tests d'usage). Le code a été développé avec l'assistance de Claude (IA d'Anthropic), en itérations testées.
 
 ---
@@ -35,6 +39,9 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 - **Dates :** aujourd'hui, ce soir, demain, après-demain, lundi… dimanche, ce week-end, cette semaine, semaine prochaine, fin du mois, dans 3 jours, dans 2 semaines, dans 2h, le 5, avant le 15, le 1er, le 5 décembre, 12/01…
 - **Heures :** à 9h, demain 14h30, vers 17h, à midi. « À 9h » dit le soir = demain 9h.
 - **Durées :** (30 min), 1h30, réviser 2h. Sinon l'app estime (appeler = 10 min, réviser/rédiger = 1 h 30…).
+- **Périodes :** « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier », « vacances du 20/12 au 03/01 », « salon entre le 12 et le 14 mars », « absent de lundi à mercredi ». Mots compris : part/revient, du… au…, entre le… et le…, de… à…
+- **Pas avant une date :** « à partir du 8 », « dès lundi ». La tâche n'apparaît qu'à ce moment-là.
+- **Gros travail :** une tâche longue (« rédiger le mémoire 6h ») devient urgente plus tôt, pour te laisser le temps de la préparer.
 - **Récurrent :** tous les jours, tous les lundis, chaque semaine, le 5 de chaque mois. Quand tu la coches, la suivante se crée toute seule.
 - **Enjeu :** « urgent », « important », « !! » montent la priorité ; « peut-être », « un jour », « si j'ai le temps » la baissent.
 - **Erreur de manip :** après « Fait » ou « Supprimer », un bouton **Annuler** reste 6 secondes.

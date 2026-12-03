@@ -232,5 +232,85 @@ check('sécurité : __proto__ rejeté', evil.tasks.map((t) => t.id), ['a']);
 check('sécurité : champs bornés', [evil.tasks[0].title.length, evil.tasks[0].due, evil.tasks[0].time, evil.tasks[0].durationMin, evil.tasks[0].recur], [300, null, null, 1, null]);
 check('sécurité : état vide -> domaines par défaut', C.sanitizeState(null).profile.domains.length, C.DEFAULT_DOMAINS.length);
 
+// 17. Périodes et fenêtres de dates (référence : jeudi 3/12/2026)
+const thu = new Date(2026, 11, 3, 21, 15);
+const ranges = [
+ // [phrase, start, due, kind, title]
+ ["ma mère part le 26 décembre et revient le 2 janvier","2026-12-26","2027-01-02","periode","Ma mère en déplacement"],
+ ["Papa part le 20/12 et rentre le 27/12","2026-12-20","2026-12-27","periode","Papa en déplacement"],
+ ["je pars le 22 décembre, retour le 5 janvier","2026-12-22","2027-01-05","periode","Mon déplacement"],
+ ["vacances du 19 décembre au 4 janvier","2026-12-19","2027-01-04","periode","Vacances"],
+ ["stage du 5 au 9 janvier chez Orange","2027-01-05","2027-01-09","periode","Stage chez Orange"],
+ ["salon de l'étudiant du 9 au 11 janvier","2027-01-09","2027-01-11","periode","Salon de l'étudiant"],
+ ["réviser le partiel du 7 au 11 décembre","2026-12-07","2026-12-11","tache","Réviser le partiel"],
+ ["préparer le dossier entre le 10 et le 15 décembre","2026-12-10","2026-12-15","tache","Préparer le dossier"],
+ ["rédiger le mémoire à partir du 8 jusqu'au 20","2026-12-08","2026-12-20","tache","Rédiger le mémoire"],
+ ["à partir du 8 relancer les clients","2026-12-08",null,"tache","Relancer les clients"],
+ ["dès lundi commencer le sport","2026-12-07",null,"tache","Commencer le sport"],
+ ["du lundi au vendredi télétravail","2026-12-07","2026-12-11","tache","Télétravail"],
+ ["congés du 24/12 au 02/01","2026-12-24","2027-01-02","periode","Congés"],
+ ["du 26 au 2 janvier ski","2026-12-26","2027-01-02","tache","Ski"],
+ ["Karim absent du 14 au 18 décembre","2026-12-14","2026-12-18","periode","Karim absent"],
+ // pièges : ne pas inventer de période
+ ["réunion de 9h à 12h demain",null,"2026-12-04","tache","Réunion"],
+ ["acheter des pommes",null,null,"tache","Acheter des pommes"],
+ ["acheter des 2 baguettes",null,null,"tache","Acheter des 2 baguettes"],
+ ["lire du 1er chapitre au 3e",null,null,"tache","Lire du 1er chapitre au 3e"],
+ ["payer le loyer le 5",null,"2026-12-05","tache","Payer le loyer"],
+ ["départ de Sami demain",null,"2026-12-04","tache","Départ de Sami"],
+];
+for (const [s, st, du, k, ti] of ranges) {
+  const x = C.analyze(s, null, thu);
+  check(`période « ${s} »`, [x.start, x.due, x.kind, x.title], [st, du, k, ti]);
+}
+
+// 18. Les périodes et les tâches pas encore commencées ne sont pas « à faire »
+const P = (s) => C.analyze(s, null, thu);
+const mom = P('ma mère part le 26 décembre et revient le 2 janvier');
+const later = P('à partir du 8 relancer les clients');
+const urgentT = P('envoyer le devis demain');
+check('période exclue de la prochaine action', C.nextAction([mom, later, urgentT], null, { avail: 60 }, thu).task.title, 'Envoyer le devis');
+check('période et tâche future exclues du plan', C.dayPlan([mom, later, urgentT], null, thu, 6).map((r) => r.task.title), ['Envoyer le devis']);
+check('tâche « à partir du 8 » active le 8', C.isActionable(later, new Date(2026, 11, 8, 9)), true);
+check('période en cours', C.periodStatus(mom, new Date(2026, 11, 28)), 'encours');
+check('période terminée', C.periodStatus(mom, new Date(2027, 0, 3)), 'fini');
+
+// 19. Comptes à rebours
+const dl = (s, n) => C.deadlineInfo(C.analyze(s, null, n || thu), thu);
+check('compte à rebours : demain', dl('envoyer le devis demain').label, 'Demain');
+check('compte à rebours : J-3', dl('payer le loyer le 6').label, 'J-3');
+check('compte à rebours : niveau proche', dl('payer le loyer le 6').level, 'soon');
+check('compte à rebours : J-6 = semaine', dl('payer le loyer le 9').level, 'week');
+const lateTask = P('payer la facture'); lateTask.due = '2026-12-01';
+check('compte à rebours : retard', [C.deadlineInfo(lateTask, thu).label, C.deadlineInfo(lateTask, thu).level], ['En retard', 'late']);
+check('compte à rebours : période à venir', C.deadlineInfo(mom, thu).label, 'Dans 23 j');
+check('compte à rebours : période en cours', C.deadlineInfo(mom, new Date(2026, 11, 31)).label, 'En cours');
+check('compte à rebours : pas encore commencée', C.deadlineInfo(later, thu).label, 'Dès le 8 déc.');
+check('date courte', C.fmtDay('2027-01-01'), 'ven. 1er janv.');
+
+// 20. Agenda groupé par échéance
+const groups = C.agendaGroups([mom, later, urgentT, lateTask, P('acheter du pain')], null, thu).map((g) => [g.key, g.items.length]);
+check('agenda : groupes', groups, [['retard', 1], ['demain', 1], ['semaine', 1], ['plustard', 1], ['sansdate', 1]]);
+check('bandeau : retard en premier', C.upcoming([mom, urgentT, lateTask], thu).map((x) => x.title), ['Payer la facture', 'Envoyer le devis', 'Ma mère en déplacement']);
+
+// 21. Délai de préparation : une grosse tâche devient urgente plus tôt
+const big = P('rédiger le mémoire (6h) le 9'), small = P('envoyer le mail le 9');
+check('6 h de travail : 3 j de préparation', C.leadDays(big), 3);
+check('grosse tâche à J-6 déjà urgente', C.quadrant(big, null, thu), 1);
+check('petite tâche à J-6 pas encore urgente', C.quadrant(small, null, thu) === 1, false);
+
+// 22. Calendrier : période sur plusieurs jours + rappel de retour
+const evs = C.periodToEvents(mom);
+const momIcs = C.buildICS(evs);
+check('période : 2 événements (séjour + retour)', evs.length, 2);
+check('période : du 26/12 au 3/01 exclu', /DTSTART;VALUE=DATE:20261226[\s\S]*DTEND;VALUE=DATE:20270103/.test(momIcs), true);
+check('période : rappel de retour', evs[1].title, 'Retour : Ma mère');
+check('export global : échéances + périodes + débuts', C.allDeadlineEvents([mom, later, urgentT, lateTask], null, thu).length, 4);
+
+// 23. Sécurité des nouveaux champs
+const s2 = C.sanitizeState({ tasks: [{ id: 'p', title: 'x', kind: 'periode', start: '2026-12-10', due: '2026-12-01' }, { id: 'q', title: 'y', kind: '<b>', start: 'bientôt' }] });
+check('période sans fin cohérente : début retiré', s2.tasks[0].start, null);
+check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache', null]);
+
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);
