@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const C = window.Core;
+  const P = window.Planner;
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -97,6 +98,8 @@
     if (C.notStarted(t, n) && t.due) pills.push(`<span class="pill">échéance ${esc(C.fmtDay(t.due))}</span>`);
     pills.push(`<span class="pill">${esc(C.fmtDur(t.durationMin))}</span>`);
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
+    const pl = P.placeOf(t, state.profile);
+    if (pl) pills.push(`<span class="pill place${pl.unknown ? ' unknown' : ''}" title="${pl.unknown ? 'Lieu inconnu : trajet non compté' : 'Lieu'}">📍 ${esc(pl.label)}</span>`);
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
     if (t.recur) pills.push(`<span class="pill" title="Tâche récurrente">↻ ${t.recur.freq === 'day' ? 'chaque jour' : t.recur.freq === 'week' ? 'chaque semaine' : 'chaque mois'}</span>`);
     if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
@@ -119,7 +122,8 @@
     // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
     const energy = energyNow();
     const planFirst = C.dayPlan(pool, state.profile, n, 6, capacityNow(n)).find((r) => (energy !== 'basse' || r.task.durationMin <= 15) && !C.isFutureAppointment(r.task, n));
-    const best = planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy }, n);
+    const fromRoute = routeNext(n, pool);
+    const best = fromRoute || planFirst || C.nextAction(pool, state.profile, { avail: local.avail, energy }, n);
     const card = $('#nextCard');
     if (!best) {
       const any = actionable().length;
@@ -135,7 +139,7 @@
       card.style.borderLeftColor = Q.color;
       card.innerHTML = `${dueChip(t, true)}<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
         <div class="title" data-edit="${esc(t.id)}" title="Modifier">${esc(t.title)}${esc(partial)}</div>
-        <div class="why">${esc(C.explain(t, state.profile, n))}</div>
+        <div class="why">${best.routeWhy ? `<b>${esc(best.routeWhy)}</b> · ` : ''}${esc(C.explain(t, state.profile, n))}</div>
         <div class="actions grid-actions">
           <button class="btn primary" data-focus="${esc(t.id)}" title="Raccourci : F">▶ Focus</button>
           <button class="btn ok" data-done-next="${esc(t.id)}">C'est fait ✓</button>
@@ -162,8 +166,10 @@
     $('#planInfo').textContent = plan.length
       ? `≈ ${C.fmtDur(total)}${lateMode ? ' · il est tard, repose-toi' : later > 0 ? ` · journée pleine, ${later} tâche${later > 1 ? 's' : ''} pour demain` : ' · tient dans ta journée'} · la plus dure d'abord`
       : '6 tâches max · la plus dure d\'abord';
+    const hasRoute = renderRoute(n);
+    $('#plan').hidden = hasRoute;
     $('#plan').innerHTML = plan.length ? plan.map((r) => taskHTML(r.task, { frog: r.frog })).join('') : '<li class="muted">Aucune tâche importante ou urgente. Bien joué.</li>';
-    $('#planToCal').hidden = !plan.length;
+    $('#planToCal').hidden = !plan.length || hasRoute;
 
     const planIds = new Set(plan.map((r) => r.task.id));
     const quick = actionable().filter((t) => t.durationMin <= 10 && !planIds.has(t.id) && C.quadrant(t, state.profile, n) !== 4)
@@ -250,6 +256,7 @@
         </details>
       </div>`).join('');
     $$('[data-size]').forEach((b) => b.classList.toggle('on', b.dataset.size === (local.textSize || 'normal')));
+    renderPlaces();
     $('#syncOwner').value = local.sync.owner || '';
     $('#syncRepo').value = local.sync.repo || '';
     $('#syncToken').value = local.sync.token || '';
@@ -352,6 +359,10 @@
     const autoQ = C.quadrant({ ...t, manualQuadrant: null }, state.profile, now());
     $('#eQuad').innerHTML = `<option value="">Automatique (${esc(C.QUADRANTS[autoQ].name)})</option>` + [1, 2, 3, 4].map((q) => `<option value="${q}" ${t.manualQuadrant === q ? 'selected' : ''}>${esc(C.QUADRANTS[q].name)}</option>`).join('');
     $('#eRecur').value = t.recur ? t.recur.freq : '';
+    fillPlaceList();
+    const auto = t.place ? null : P.findPlaceIn(t.raw || t.title, state.profile);
+    $('#ePlace').value = t.place || '';
+    $('#ePlace').placeholder = auto ? `auto : ${auto.label}` : 'ex. Massy, Maison, Gare de Lyon';
     $('#eWhy').textContent = 'Pourquoi : ' + C.explain(t, state.profile, now());
     openSheet('#editSheet');
   }
@@ -369,6 +380,9 @@
     const oldDomain = t.domainId;
     t.domainId = $('#eDomain').value;
     t.manualQuadrant = $('#eQuad').value ? +$('#eQuad').value : null;
+    const plv = $('#ePlace').value.trim().slice(0, 80);
+    t.place = plv || null;
+    const plUnknown = plv && P.placeByName(plv, state.profile).unknown;
     const rf = $('#eRecur').value;
     if (!rf) t.recur = null;
     else if (!t.recur || t.recur.freq !== rf) {
@@ -385,7 +399,7 @@
         dom.keywords.push(word); state.settingsUpdatedAt = Date.now(); save();
         toast(`Appris : « ${word} » → ${dom.name}`);
       }, 'Apprendre');
-    } else toast('Enregistré');
+    } else toast(plUnknown ? `Enregistré. Lieu « ${plv} » inconnu : le trajet ne sera pas compté (choisis une ville de la liste)` : 'Enregistré');
   }
   function snoozeTask(id, kind) {
     const t = byId(id); if (!t) return;
@@ -725,6 +739,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $$('[data-avail]').forEach((b) => b.addEventListener('click', () => { local.avail = +b.dataset.avail; saveLocal(); renderNow(); }));
     $$('[data-energy]').forEach((b) => b.addEventListener('click', () => { local.energy = b.dataset.energy; saveLocal(); renderNow(); }));
     $('#planToCal').addEventListener('click', planToCalendar);
+    bindPlanner();
     $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
@@ -790,6 +805,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       else if (k === '/') { e.preventDefault(); show('list'); $('#search').focus(); }
       else if (k === 'f') { show('now'); if (currentNextId) startFocus(currentNextId); }
       else if (k === 'b') briefing();
+      else if (k === 'o') { e.preventDefault(); openPlanner(); }
     });
 
     // Mode Focus
@@ -911,6 +927,275 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (C.isPeriod(t) && !t.done && !t.deleted && t.due && C.daysLeft(t, n) < -2) { t.done = true; t.doneAt = Date.now(); touch(t); changed = true; }
     }
     if (changed) save();
+  }
+
+  // ---------- Organiser ma journée (planificateur logique : ordre, lieux, trajets, départs) ----------
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const pl = { date: null, fromId: 'auto', pos: null, start: '', seed: 1, seen: new Set(), plans: [], idx: 0, ctx: null };
+  const minNow = (n) => n.getHours() * 60 + n.getMinutes();
+  const planCfg = () => Object.assign({ mode: 'transports', dayStart: '08:00', dayEnd: '21:00', returnHome: true }, state.profile.plan || {});
+  function setPlanCfg(patch) { state.profile.plan = C.sanitizePlan(Object.assign(planCfg(), patch)); state.settingsUpdatedAt = Date.now(); save(); }
+  let placeListFilled = false;
+  function fillPlaceList() {
+    if (placeListFilled) return;
+    const mine = P.personalPlaces(state.profile).map((p) => p.name);
+    $('#placeList').innerHTML = [...mine, ...P.placeNames()].map((x) => `<option value="${esc(x)}">`).join('');
+    placeListFilled = true;
+  }
+
+  function openPlanner(date) {
+    const n = now();
+    const endToday = C.fromYmd(C.ymd(n)); const [eh, em] = planCfg().dayEnd.split(':').map(Number); endToday.setHours(eh, em - 30);
+    pl.date = date || (n >= endToday ? C.ymd(C.addDays(n, 1)) : C.ymd(n));
+    pl.start = ''; pl.seed = 1; pl.seen = new Set(); pl.idx = 0;
+    openSheet('#planSheet');
+    renderPlanner();
+  }
+  function plContext() {
+    return P.dayContext(state.tasks, state.profile, { now: now(), date: pl.date, fromId: pl.fromId === 'auto' || pl.fromId === 'pos' ? null : pl.fromId, from: pl.fromId === 'pos' ? pl.pos : null, startTime: pl.start || null });
+  }
+  function renderPlanner(keepPlans) {
+    const n = now();
+    // Jours : aujourd'hui (si la journée n'est pas finie) + 6 jours, avec le nombre de rendez-vous
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = C.addDays(n, i), key = C.ymd(d);
+      const nb = state.tasks.filter((t) => !t.done && !t.deleted && !C.isPeriod(t) && t.due === key && t.time).length;
+      days.push(`<button class="chip ${key === pl.date ? 'on' : ''}" data-plday="${key}">${i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : esc(C.fmtDay(key, true))}${nb ? ` <small>${nb} rdv</small>` : ''}</button>`);
+    }
+    $('#plDays').innerHTML = days.join('');
+    const ctx = plContext();
+    pl.ctx = ctx;
+    // Départ
+    const mine = P.personalPlaces(state.profile).filter((p) => p.known);
+    const autoLabel = ctx.home && pl.fromId === 'auto' ? `Auto (${ctx.home.label})` : ctx.anchors.length && ctx.anchors[0].place ? `Auto (${ctx.anchors[0].place.label})` : 'Auto';
+    $('#plFrom').innerHTML = `<option value="auto">${esc(pl.fromId === 'auto' ? (ctx.startPlace ? `Auto · ${ctx.startPlace.label}` : 'Auto') : autoLabel)}</option>` +
+      mine.map((p) => `<option value="${esc(p.id)}" ${pl.fromId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
+      `<option value="pos" ${pl.fromId === 'pos' ? 'selected' : ''}>📍 Ma position actuelle</option>`;
+    $('#plStart').value = `${String(Math.floor(ctx.startMin / 60)).padStart(2, '0')}:${String(ctx.startMin % 60).padStart(2, '0')}`;
+    $$('[data-plmode]').forEach((b) => b.classList.toggle('on', b.dataset.plmode === ctx.mode));
+
+    if (!keepPlans) {
+      const res = P.alternatives(ctx, { seed: pl.seed, seen: pl.seen });
+      pl.plans = res.plans; pl.idx = 0; pl.repeated = res.repeated;
+    }
+    const alerts = [];
+    for (const u of ctx.unknown) {
+      alerts.push(u.slot
+        ? `<div class="pl-alert info">📍 Où se trouve ton lieu « ${esc(u.label)} » ? Sans lui, les trajets vers « ${esc(u.tasks[0])} » ne sont pas comptés. <button class="btn ghost" data-go-places>Renseigner</button></div>`
+        : `<div class="pl-alert info">📍 Je ne situe pas « ${esc(u.label)} » (${esc(u.tasks[0])}) : trajet non compté. Indique une ville dans la tâche.</div>`);
+    }
+    if (!ctx.startPlace && (ctx.anchors.some((a) => a.place) || ctx.pool.some((c) => c.place))) alerts.push(`<div class="pl-alert info">🏠 Indique où tu habites pour calculer le premier trajet de la journée. <button class="btn ghost" data-go-places>Mes lieux</button></div>`);
+    const plan = pl.plans[pl.idx];
+    if (plan) {
+      for (const c of plan.conflicts) {
+        alerts.push(c.kind === 'retard'
+          ? `<div class="pl-alert bad">⛔ <b>${esc(c.title)}</b> : il te manque ≈ ${c.late} min pour arriver à l'heure${c.from && c.to ? ` (${esc(c.from)} → ${esc(c.to)}, ≈ ${C.fmtDur(c.travel)})` : ''}. Décale un rendez-vous, préviens que tu seras en retard, ou choisis un moyen plus rapide.</div>`
+          : `<div class="pl-alert warn">⚠️ <b>${esc(c.title)}</b> : c'est serré, ${c.margin > 0 ? `${c.margin} min d'avance seulement` : 'aucune marge'} (${c.need} min conseillées). Vérifie l'itinéraire exact.</div>`);
+      }
+    }
+    $('#plAlerts').innerHTML = alerts.join('');
+    if (!plan || (!ctx.anchors.length && !ctx.pool.length)) {
+      $('#plTabs').innerHTML = ''; $('#plDesc').textContent = '';
+      $('#plTimeline').innerHTML = '<li class="muted">Rien à organiser ce jour-là. Ajoute tes rendez-vous (« rdv à Massy lundi 14h ») et tes tâches avec le bouton +.</li>';
+      $('#plLeft').innerHTML = ''; $('#plAdopt').disabled = true; $('#plShuffle').disabled = true;
+      return;
+    }
+    $('#plAdopt').disabled = false; $('#plShuffle').disabled = false;
+    $('#plTabs').innerHTML = pl.plans.map((p, i) => `<button class="pl-tab ${i === pl.idx ? 'on' : ''}" role="tab" aria-selected="${i === pl.idx}" data-pltab="${i}"><b>${esc(p.name)}</b><span>${esc(P.summary(p))}</span></button>`).join('');
+    $('#plDesc').textContent = plan.desc + (pl.plans.length < 3 ? ' Tes rendez-vous laissent peu de choix : voici les vraies alternatives.' : '');
+    $('#plTimeline').innerHTML = timelineHTML(plan.steps, ctx.mode, false, n);
+    const forgot = P.forgotten(plan);
+    const otherLeft = plan.skipped.filter((x) => !forgot.includes(x)).length;
+    $('#plLeft').innerHTML = forgot.length
+      ? `<div class="pl-alert warn">🧠 <b>Ne rentre pas dans cette journée :</b> ${forgot.slice(0, 4).map((x) => esc(x.title) + (x.d !== null && x.d <= 1 ? ` <small>(${x.d < 0 ? 'en retard' : x.d === 0 ? "aujourd'hui" : 'demain'})</small>` : '')).join(', ')}. Elle${forgot.length > 1 ? 's restent' : ' reste'} en tête de ta liste : rien n'est perdu.</div>`
+      : `<p class="muted small">✓ Rien d'urgent n'est laissé de côté.${otherLeft ? ` ${otherLeft} tâche${otherLeft > 1 ? 's' : ''} moins pressée${otherLeft > 1 ? 's' : ''} attend${otherLeft > 1 ? 'ent' : ''} un autre jour.` : ''}</p>`;
+  }
+  function placeTxt(p) { return p && p.label ? ' · ' + esc(p.label) : ''; }
+  function timelineHTML(steps, mode, live, n) {
+    const M = P.MODES[mode] || P.MODES.transports;
+    const cur = minNow(n);
+    return steps.map((s) => {
+      const past = live && (s.end || s.arr || 0) < cur;
+      const nowCls = live && !past && (s.start || s.dep) <= cur ? ' now' : '';
+      const base = `class="tl tl-${s.type}${past ? ' past' : ''}${nowCls}"`;
+      if (s.type === 'move') {
+        const url = P.routeUrl(s.from, s.to, mode, isIOS);
+        const tr = (s.transit || []).filter((x) => byId(x.id));
+        return `<li ${base}><span class="tl-time">${P.hm(s.dep)}</span><div class="tl-body"><div>${M.ico} <b>Partir${s.home ? ' : retour' : ''} → ${esc(s.to ? s.to.label : '')}</b> <span class="muted">≈ ${esc(C.fmtDur(s.min))}, arrivée ${P.hm(s.arr)}</span>${url ? ` <a class="tl-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Itinéraire ↗</a>` : ''}</div>${tr.length ? `<div class="tl-transit">Pendant le trajet : ${tr.map((x) => `${live ? `<button class="mini-check ${byId(x.id).done ? 'on' : ''}" data-check="${esc(x.id)}" aria-label="Fait">${byId(x.id).done ? '✓' : ''}</button>` : ''}${esc(byId(x.id).title)}${x.chunk ? ` <small>(${esc(C.fmtDur(x.work))})</small>` : ''}`).join(' · ')}</div>` : ''}</div></li>`;
+      }
+      if (s.type === 'free') return `<li ${base}><span class="tl-time">${P.hm(s.start)}</span><div class="tl-body muted">☕ Temps libre · ${esc(C.fmtDur(s.end - s.start))}</div></li>`;
+      const t = byId(s.id);
+      if (!t) return '';
+      if (s.type === 'fixed') {
+        const label = s.until ? `jusqu'à ${P.hm(s.end)}` : s.leaves ? 'départ' : `${P.hm(s.start)} – ${P.hm(s.end)}`;
+        return `<li ${base}><span class="tl-time">${s.until ? '' : P.hm(s.start)}</span><div class="tl-body"><div>📌 <b${live ? ` data-edit="${esc(t.id)}"` : ''}>${esc(t.title)}</b> <span class="tag">${esc(label)}</span>${s.placeLabel ? `<span class="muted"> · ${esc(s.placeLabel)}</span>` : ''}</div>${s.after ? '<div class="muted small">après ton départ : non planifié</div>' : ''}</div></li>`;
+      }
+      const ico = s.type === 'errand' ? '🛍' : '•';
+      return `<li ${base}><span class="tl-time">${P.hm(s.start)}</span><div class="tl-body"><div>${live ? `<button class="mini-check ${t.done ? 'on' : ''}" data-check="${esc(t.id)}" aria-label="${t.done ? 'Rouvrir' : 'Fait'}">${t.done ? '✓' : ''}</button>` : `<span class="tl-ico">${ico}</span>`} <span class="${t.done ? 'striked' : ''}"${live ? ` data-edit="${esc(t.id)}"` : ''}>${esc(t.title)}</span> <span class="muted">${esc(s.chunk ? 'avance ' + C.fmtDur(s.work) : C.fmtDur(s.end - s.start))}${placeTxt(s.place)}</span></div>${s.why ? `<div class="muted small">${esc(s.why)}</div>` : ''}</div></li>`;
+    }).join('');
+  }
+  // Le plan adopté est gardé sur l'appareil (avec les lieux utiles à l'itinéraire)
+  const slimPlace = (p) => (p ? { key: p.key || null, label: p.label || '', lat: p.lat, lon: p.lon } : null);
+  function adoptPlan() {
+    const plan = pl.plans[pl.idx]; if (!plan) return;
+    local.route = { date: pl.date, mode: pl.ctx.mode, name: plan.name, at: Date.now(), steps: plan.steps.map((s) => ({ ...s, from: slimPlace(s.from), to: slimPlace(s.to), place: slimPlace(s.place), transit: (s.transit || []).map((x) => ({ id: x.id, title: x.title, work: x.work, chunk: x.chunk })) })) };
+    saveLocal(); closeSheets(); show('now');
+    setTimeout(() => { const el = $('#routeCard'); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+    const deps = plan.steps.filter((s) => s.type === 'move').length;
+    toast(deps ? `Journée organisée. Ajouter les ${deps} rappels de départ à ton calendrier ?` : 'Journée organisée.', deps ? routeToCalendar : null, '📅 Ajouter');
+  }
+  function routeToCalendar() {
+    const r = local.route; if (!r) return;
+    const evs = P.planToEvents({ steps: r.steps.filter((s) => s.type !== 'task' && s.type !== 'errand' || byId(s.id)) }, r.date, r.mode);
+    if (!evs.length) { toast('Rien à ajouter'); return; }
+    downloadICS(evs, `journee-${r.date}.ics`);
+    toast('Ouvre le fichier : chaque départ sonnera 10 min avant et à l\'heure');
+  }
+  function currentRoute(n) {
+    const r = local.route;
+    if (!r || !Array.isArray(r.steps)) return null;
+    const today = C.ymd(n), tomorrow = C.ymd(C.addDays(n, 1));
+    if (r.date < today) { local.route = null; saveLocal(); return null; }
+    return r.date === today || r.date === tomorrow ? r : null;
+  }
+  function renderRoute(n) {
+    const r = currentRoute(n);
+    const el = $('#routeCard');
+    if (!r) { el.hidden = true; el.innerHTML = ''; return false; }
+    const isToday = r.date === C.ymd(n);
+    const cur = minNow(n);
+    const next = isToday ? r.steps.find((s) => s.type === 'move' && s.dep >= cur - 5) : null;
+    let banner = '';
+    if (next && next.dep - cur <= 90) {
+      const left = next.dep - cur;
+      banner = `<div class="route-go ${left <= 15 ? 'hot' : ''}">${(P.MODES[r.mode] || P.MODES.transports).ico} <b>Pars à ${P.hm(next.dep)}</b> → ${esc(next.to ? next.to.label : '')} <span>${left > 0 ? `dans ${C.fmtDur(left)}` : 'maintenant'} · ≈ ${C.fmtDur(next.min)} de trajet</span></div>`;
+    }
+    const doneN = r.steps.filter((s) => (s.type === 'task' || s.type === 'errand') && byId(s.id) && byId(s.id).done).length;
+    const allN = r.steps.filter((s) => (s.type === 'task' || s.type === 'errand') && byId(s.id)).length;
+    el.hidden = false;
+    el.innerHTML = `<div class="route-head"><div><div class="eyebrow">${isToday ? 'Ta journée organisée' : 'Ta journée de demain'} · ${esc(r.name || '')}</div>${allN ? `<div class="muted small">${doneN}/${allN} fait${doneN > 1 ? 's' : ''}</div>` : ''}</div>
+      <div class="row tight"><button class="btn ghost" data-route-redo title="Recalculer à partir de maintenant">↻ Réorganiser</button><button class="btn ghost" data-route-cal>📅 Rappels</button><button class="icon-btn" data-route-clear aria-label="Retirer ce plan">✕</button></div></div>
+      ${banner}<ol class="timeline">${timelineHTML(r.steps, r.mode, isToday, n)}</ol>`;
+    return true;
+  }
+  // « Ta prochaine action » suit la journée organisée
+  function routeNext(n, pool) {
+    const r = currentRoute(n);
+    if (!r || r.date !== C.ymd(n)) return null;
+    const cur = minNow(n);
+    const ids = new Set(pool.map((t) => t.id));
+    const s = r.steps.find((x) => (x.type === 'task' || x.type === 'errand') && x.end > cur && ids.has(x.id));
+    if (!s) return null;
+    const t = byId(s.id);
+    return { task: t, q: C.quadrant(t, state.profile, n), routeWhy: s.start > cur ? `prévu à ${P.hm(s.start)}` : 'au programme maintenant' };
+  }
+
+  // Réglages : mes lieux
+  function renderPlaces() {
+    fillPlaceList();
+    const mine = state.profile.places || [];
+    const rows = P.personalPlaces(state.profile).map((p) => {
+      const own = mine.find((x) => x.id === p.id);
+      const slot = P.PLACE_SLOTS.some((x) => x.id === p.id);
+      return `<div class="place-row" data-pid="${esc(p.id)}">
+        <div class="top">
+          ${slot ? `<b class="place-name">${esc(p.name)}</b>` : `<input type="text" value="${esc(p.name)}" data-pf="name" maxlength="30" aria-label="Nom du lieu">`}
+          <input type="text" list="placeList" value="${esc(own && own.label ? own.label : '')}" data-pf="city" placeholder="Ville (ex. Massy)" autocomplete="off" aria-label="Ville de ${esc(p.name)}">
+          <button class="btn ghost" data-here="${esc(p.id)}" title="Utiliser ma position actuelle">📍 Ici</button>
+          ${own && own.lat != null ? `<button class="icon-btn" data-del-place="${esc(p.id)}" aria-label="Effacer ce lieu">✕</button>` : ''}
+        </div>
+        <div class="muted small">${p.known ? `✓ ${esc(own.label || 'position enregistrée')}` : 'non renseigné'} · reconnu quand tu écris : ${esc(p.words.slice(0, 5).join(', '))}</div>
+        ${slot ? '' : `<input type="text" value="${esc((own && own.aliases || []).join(', '))}" data-pf="aliases" placeholder="Autres mots pour ce lieu (ex. salle, basic fit)" maxlength="200">`}
+      </div>`;
+    });
+    $('#places').innerHTML = rows.join('');
+    const c = planCfg();
+    $$('[data-pmode]').forEach((b) => b.classList.toggle('on', b.dataset.pmode === c.mode));
+    $('#dayStart').value = c.dayStart; $('#dayEnd').value = c.dayEnd; $('#returnHome').checked = c.returnHome;
+  }
+  function upsertPlace(id, patch) {
+    const list = Array.isArray(state.profile.places) ? state.profile.places : (state.profile.places = []);
+    let p = list.find((x) => x.id === id);
+    const slot = P.PLACE_SLOTS.find((x) => x.id === id);
+    if (!p) { p = { id, name: slot ? slot.name : 'Lieu', aliases: [] }; list.push(p); }
+    Object.assign(p, patch);
+    const clean = C.sanitizePlace(p);
+    list.splice(list.indexOf(p), 1, clean);
+    state.settingsUpdatedAt = Date.now(); save();
+  }
+  function getPosition() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) { reject(new Error('indispo')); return; }
+      navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }), reject, { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 });
+    });
+  }
+  function bindPlanner() {
+    $('#organize').addEventListener('click', () => openPlanner());
+    $('#plDays').addEventListener('click', (e) => { const b = e.target.closest('[data-plday]'); if (!b) return; pl.date = b.dataset.plday; pl.start = ''; pl.seed = 1; pl.seen = new Set(); renderPlanner(); });
+    $('#plTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-pltab]'); if (!b) return; pl.idx = +b.dataset.pltab; renderPlanner(true); });
+    $('#plShuffle').addEventListener('click', () => {
+      pl.plans.forEach((p) => pl.seen.add(p.coarse));
+      pl.seed += 1;
+      renderPlanner();
+      if (pl.repeated) toast("Pas d'autre façon vraiment différente : tes contraintes laissent peu de choix");
+      else toast('Nouvelles idées');
+    });
+    $('#plAdopt').addEventListener('click', adoptPlan);
+    $('#plStart').addEventListener('change', () => { pl.start = $('#plStart').value || ''; pl.seen = new Set(); renderPlanner(); });
+    $('#plFrom').addEventListener('change', async () => {
+      const v = $('#plFrom').value;
+      if (v === 'pos') {
+        try { const p = await getPosition(); pl.pos = { ...p, label: 'Ma position' }; pl.fromId = 'pos'; }
+        catch (err) { toast('Position indisponible (autorise la localisation pour cette app)'); pl.fromId = 'auto'; }
+      } else pl.fromId = v;
+      pl.seen = new Set(); renderPlanner();
+    });
+    $$('[data-plmode]').forEach((b) => b.addEventListener('click', () => { setPlanCfg({ mode: b.dataset.plmode }); pl.seen = new Set(); renderPlanner(); }));
+    // Réglages
+    $$('[data-pmode]').forEach((b) => b.addEventListener('click', () => { setPlanCfg({ mode: b.dataset.pmode }); renderPlaces(); }));
+    $('#dayStart').addEventListener('change', () => { if ($('#dayStart').value) setPlanCfg({ dayStart: $('#dayStart').value }); });
+    $('#dayEnd').addEventListener('change', () => { if ($('#dayEnd').value) setPlanCfg({ dayEnd: $('#dayEnd').value }); });
+    $('#returnHome').addEventListener('change', () => setPlanCfg({ returnHome: $('#returnHome').checked }));
+    $('#places').addEventListener('change', (e) => {
+      const row = e.target.closest('[data-pid]'); if (!row) return;
+      const id = row.dataset.pid, f = e.target.dataset.pf;
+      if (f === 'city') {
+        const v = e.target.value.trim();
+        if (!v) return;
+        const c = P.communeByName(v);
+        if (!c) { toast('Ville inconnue (Île-de-France). Choisis-la dans la liste, ou utilise 📍 Ici'); return; }
+        upsertPlace(id, { lat: c.lat, lon: c.lon, label: c.label }); toast(`Enregistré : ${c.label}`);
+      } else if (f === 'name') upsertPlace(id, { name: e.target.value.trim() || 'Lieu' });
+      else if (f === 'aliases') upsertPlace(id, { aliases: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) });
+      placeListFilled = false; renderPlaces();
+    });
+    $('#places').addEventListener('click', async (e) => {
+      const h = e.target.closest('[data-here]');
+      if (h) {
+        try { const p = await getPosition(); upsertPlace(h.dataset.here, { lat: p.lat, lon: p.lon, label: 'Position enregistrée' }); toast('Position enregistrée'); renderPlaces(); }
+        catch (err) { toast('Position indisponible (autorise la localisation pour cette app)'); }
+        return;
+      }
+      const d = e.target.closest('[data-del-place]');
+      if (d) {
+        const list = state.profile.places || [];
+        const i = list.findIndex((x) => x.id === d.dataset.delPlace);
+        if (i >= 0) { const [old] = list.splice(i, 1); state.settingsUpdatedAt = Date.now(); save(); placeListFilled = false; renderPlaces(); toast('Lieu effacé', () => { list.push(old); state.settingsUpdatedAt = Date.now(); save(); renderPlaces(); }); }
+      }
+    });
+    $('#addPlace').addEventListener('click', () => {
+      const id = 'lieu-' + C.uid().slice(-6);
+      (state.profile.places = state.profile.places || []).push({ id, name: 'Nouveau lieu', aliases: [] });
+      state.settingsUpdatedAt = Date.now(); save(); renderPlaces();
+      const inp = $(`[data-pid="${id}"] [data-pf="name"]`); if (inp) { inp.focus(); inp.select(); }
+    });
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-go-places]')) { closeSheets(); show('settings'); setTimeout(() => $('#placesCard').scrollIntoView({ behavior: 'smooth' }), 50); return; }
+      if (e.target.closest('[data-route-redo]')) { openPlanner(local.route && local.route.date); return; }
+      if (e.target.closest('[data-route-cal]')) { routeToCalendar(); return; }
+      if (e.target.closest('[data-route-clear]')) { const old = local.route; local.route = null; saveLocal(); renderNow(); toast('Plan retiré', () => { local.route = old; saveLocal(); renderNow(); }); }
+    });
   }
 
   // ---------- Démarrage ----------

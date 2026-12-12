@@ -35,6 +35,7 @@
     <section id="view-now" class="view active">
       <div class="banner" id="backupBanner" hidden></div>
       <div class="next-card" id="nextCard"></div>
+      <div class="route-card" id="routeCard" hidden></div>
 
       <div class="section-head" id="upcomingHead">
         <h2>Prochaines échéances</h2>
@@ -64,6 +65,7 @@
       <div class="section-head">
         <h2><span id="planTitle">Plan du jour</span> <small id="planInfo">6 tâches max · la plus dure d'abord</small></h2>
         <div class="row tight">
+          <button class="btn primary" id="organize" title="Ordre logique, trajets et heures de départ (raccourci : O)">🧭 Organiser ma journée</button>
           <button class="btn ghost" id="briefBtn" title="Écouter le résumé de ta journée (raccourci : B)">🔊 Briefing</button>
           <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
         </div>
@@ -109,6 +111,25 @@
         </div>
       </div>
 
+      <div class="card" id="placesCard">
+        <h2>Mes lieux et trajets</h2>
+        <p class="muted">Pour que « Organiser ma journée » calcule l'ordre logique et l'heure de départ. Les 1 270 villes d'Île-de-France et les grandes gares sont connues hors ligne : rien n'est envoyé sur Internet.</p>
+        <div id="places"></div>
+        <button class="btn ghost" id="addPlace">+ Ajouter un lieu (salle de sport, chez un proche…)</button>
+        <div class="row" role="group" aria-label="Moyen de transport">
+          <span class="ctx-label">Je me déplace</span>
+          <button class="chip" data-pmode="transports">🚆 Transports</button>
+          <button class="chip" data-pmode="voiture">🚗 Voiture</button>
+          <button class="chip" data-pmode="velo">🚲 Vélo</button>
+          <button class="chip" data-pmode="pied">🚶 À pied</button>
+        </div>
+        <div class="grid2">
+          <label>Ma journée commence à <input type="time" id="dayStart"></label>
+          <label>et se termine à <input type="time" id="dayEnd"></label>
+        </div>
+        <label class="inline"><input type="checkbox" id="returnHome"> Prévoir le retour à la maison en fin de journée</label>
+      </div>
+
       <div class="card">
         <h2>Synchronisation iPhone ⇄ PC <span class="tag">optionnel · gratuit</span></h2>
         <p class="muted">Tes tâches sont enregistrées dans un fichier de <b>ton</b> dépôt GitHub privé. Voir le guide (README) pour créer le jeton.</p>
@@ -144,7 +165,7 @@
 
       <div class="card">
         <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
-        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
+        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>O</kbd> organiser ma journée · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
 
       <div class="card">
@@ -171,6 +192,7 @@
         <b>échéances</b> « pour demain », « avant vendredi », « le 15 », « le 5 décembre », « à 14h30 » ·
         <b>périodes</b> « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier » ·
         <b>à partir de</b> « à partir du 8 relancer les clients » ·
+        <b>lieux</b> « rdv à Massy à 14h », « cours au cnam de 9h à 12h », « train à Massy TGV à 17h50 » ·
         <b>répétitions</b> « tous les lundis » · <b>durées</b> « (30 min) » · « urgent », « un jour peut-être ».</p>
       <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;maman part le 26 décembre et revient le 2 janvier&#10;stage du 5 au 9 janvier&#10;regarder une série un jour peut-être"></textarea>
       <div class="row between">
@@ -199,6 +221,7 @@
         <label>Heure <input id="eTime" type="time"></label>
         <label>Durée (min) <input id="eDur" type="number" min="1" step="5"></label>
         <label>Domaine <select id="eDomain"></select></label>
+        <label class="span2">Lieu <small>(facultatif)</small> <input id="ePlace" list="placeList" maxlength="80" autocomplete="off" placeholder="ex. Massy, Maison, Gare de Lyon"></label>
       </div>
       <div class="snooze" role="group" aria-label="Reporter">
         <span class="ctx-label">Reporter à</span>
@@ -224,6 +247,38 @@
       </div>
     </div>
   </div>
+
+  <!-- Feuille : organiser ma journée -->
+  <div class="sheet-backdrop" id="planSheet" hidden>
+    <div class="sheet planner" role="dialog" aria-modal="true" aria-labelledby="plTitle">
+      <div class="sheet-head">
+        <h2 id="plTitle">Organiser ma journée</h2>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <div class="pl-days" id="plDays" role="group" aria-label="Jour"></div>
+      <div class="pl-opts">
+        <label>Je pars de <select id="plFrom"></select></label>
+        <label>à <input type="time" id="plStart"></label>
+        <div class="pl-modes" role="group" aria-label="Moyen de transport">
+          <button class="chip" data-plmode="transports" title="Transports">🚆</button>
+          <button class="chip" data-plmode="voiture" title="Voiture">🚗</button>
+          <button class="chip" data-plmode="velo" title="Vélo">🚲</button>
+          <button class="chip" data-plmode="pied" title="À pied">🚶</button>
+        </div>
+      </div>
+      <div id="plAlerts"></div>
+      <div class="pl-tabs" id="plTabs" role="tablist"></div>
+      <p class="muted small" id="plDesc"></p>
+      <ol class="timeline" id="plTimeline"></ol>
+      <div id="plLeft"></div>
+      <div class="pl-actions">
+        <button class="btn" id="plShuffle" title="Propose d'autres façons d'enchaîner ta journée">🔀 Autres idées</button>
+        <button class="btn primary" id="plAdopt">C'est parti ✓</button>
+      </div>
+      <p class="muted small">Trajets <b>estimés</b> hors ligne (distance et vitesse moyenne, un peu pessimistes). Pour l'horaire exact, touche « Itinéraire » sur un trajet.</p>
+    </div>
+  </div>
+  <datalist id="placeList"></datalist>
 
   <!-- Mode Focus -->
   <div class="focus-overlay" id="focus" hidden role="dialog" aria-modal="true" aria-labelledby="focusTask">
@@ -251,6 +306,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="core.js"></script>
+  <script src="places-data.js"></script>
+  <script src="planner.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

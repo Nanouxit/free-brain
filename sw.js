@@ -1,6 +1,6 @@
 /* Cerveau Libre — fonctionne hors ligne. Incrémente VERSION à chaque mise à jour des fichiers. */
-const VERSION = 'cl-v8';
-const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const VERSION = 'cl-v9';
+const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'places-data.js', 'planner.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

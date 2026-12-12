@@ -1,5 +1,19 @@
 # Historique des versions
 
+## Version 5 : organiser ma journée (ordre logique, lieux, trajets)
+
+- **🧭 Organiser ma journée** : l'app enchaîne rendez-vous, trajets et tâches dans un ordre logique, et calcule l'heure de départ de chaque trajet.
+- **Plusieurs idées, et « 🔀 Autres idées »** : Priorités d'abord, Moins de trajets, Un maximum de choses, Journée tranquille. Chaque clic propose des combinaisons nouvelles tant qu'il en existe ; sinon l'app le dit au lieu de répéter.
+- **Alertes claires** : « il te manque ≈ 40 min pour aller de Paris à Évry », « c'est serré, 5 min d'avance (10 conseillées avant un train) ». La marge s'adapte : 5 min pour un rendez-vous, 10 min pour un train, 1 h pour un avion.
+- **Les petites tâches trouvent leur place dans le flux** : courses, colis, pharmacie ou banque se font **en passant**, près de là où tu es ; appels et messages se font **pendant les trajets** en transports ; les grosses tâches sont **découpées** dans les créneaux libres.
+- **Ne rien oublier** : ce qui est urgent mais ne rentre pas dans la journée est listé, et reste en tête de ta liste.
+- **Ta journée organisée** sur l'écran Maintenant : bandeau « Pars à 13h00 → Paris », tâches à cocher, ta prochaine action suit le plan. **📅 Rappels** exporte les départs (alarme 10 min avant et à l'heure).
+- **Mes lieux** : maison, école, travail et lieux perso (ville ou « 📍 Ici »). 1 270 communes d'Île-de-France et les grandes gares reconnues **hors ligne** : aucune donnée de position n'est envoyée sur Internet. Champ **Lieu** dans chaque tâche, pastille 📍 sur les cartes.
+- **Dates mieux comprises** : « de 9h à 17h » (début 9h, durée 8 h), « entre 10h et 11h », « 18h-19h30 », et « 17h rdv à Evry » (heure en début de ligne). Avant, « cours de 9h à 17h » était compris « à 17h ».
+- **Tests** : 71 tests du planificateur (lieux, trajets, ordre, retards, alternatives, sécurité) relancés par GitHub, et 31 scénarios dans le navigateur.
+
+---
+
 ## Version 4 : les échéances au premier plan, périodes « du… au… »
 
 - **Compte à rebours sur chaque tâche** : une pastille colorée à droite (rouge En retard, orange Aujourd'hui/Demain/J-2, bleu dans la semaine, gris plus tard). La carte « Ta prochaine action » l'affiche en grand.

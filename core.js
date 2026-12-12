@@ -83,6 +83,15 @@
       .filter((l) => l.length >= 2);
   }
 
+  // Plage horaire : « de 9h à 17h », « entre 14h et 15h30 », « 14h-16h » -> { s, e } en minutes depuis minuit
+  function timeRange(t) {
+    const H = '([01]?\\d|2[0-3]) ?h ?([0-5]\\d)?';
+    const m = t.match(new RegExp('\\b(?:de|entre) ' + H + " ?(?:a|-|et|jusqu'a) " + H + '(?![0-9])')) || t.match(new RegExp('\\b' + H + ' ?- ?' + H + '(?![0-9])'));
+    if (!m) return null;
+    const s = +m[1] * 60 + (+m[2] || 0), e = +m[3] * 60 + (+m[4] || 0);
+    return e > s ? { s, e } : null;
+  }
+
   // ---------- Dates en français ----------
   // Renvoie { due: 'YYYY-MM-DD' | null, time: 'HH:MM' | null, explicit: bool }
   function parseWhen(raw, now) {
@@ -139,14 +148,18 @@
 
     // Heure : "à 14h", "demain 9h30", "14:30", "à midi". "réviser 2h" = une durée, pas une heure.
     let time = null;
+    const tr = timeRange(t);
+    if (tr) time = `${pad(Math.floor(tr.s / 60))}:${pad(tr.s % 60)}`;
     const re = /\b([01]?\d|2[0-3]) ?(h|:)([0-5]\d)?(?![0-9])/g;
-    while ((m = re.exec(t))) {
+    while (!time && (m = re.exec(t))) {
       const before = t.slice(0, m.index);
       if (/(pendant|duree|environ|en|~|\()\s*$/.test(before)) continue;
       const h = +m[1];
       const hasMin = !!m[3];
       if (m[2] === ':' && !hasMin) continue;
-      if (m[2] === ':' || TIME_PREFIX.test(before) || (hasMin && h >= 7)) {
+      // « 17h rdv… » : une heure ≥ 7 h sans préposition est une heure (les durées reconnues vont de 1 à 6 h)
+      const after = t.slice(m.index + m[0].length);
+      if (m[2] === ':' || TIME_PREFIX.test(before) || (h >= 7 && (hasMin || !/^ ?(de |d')/.test(after)))) {
         if (!hasMin && h < 7 && !/\b(a|vers|des|avant|rdv)\s*$/.test(before)) continue;
         time = `${pad(h)}:${m[3] || '00'}`;
         break;
@@ -205,6 +218,8 @@
   function parseDuration(raw) {
     const t = norm(raw);
     let m;
+    const tr = timeRange(t);
+    if (tr) return { min: tr.e - tr.s, explicit: true };
     const toMin = (num, unit, extra) => {
       const v = parseFloat(num.replace(',', '.'));
       return Math.round(unit.startsWith('h') ? v * 60 + (extra ? +extra : 0) : v);
@@ -253,6 +268,8 @@
     s = s.replace(/\(\s*~?\s*\d+(?:[.,]\d+)? ?(?:h|heures?|min|mn|minutes?)(?:\d{2})?\s*\)/gi, ' ');
     s = cut(s, `(?:pendant|durée|duree|environ|~) ?\\d+(?:[.,]\\d+)? ?(?:h|heures?|min|mn|minutes?)(?:\\d{2})?`);
     if (info.durationExplicit && !info.time) s = cut(s, `\\d(?:[.,]5)? ?h(?:eures?)?(?:\\d{2})?|\\d+ ?(?:min|mn|minutes)`);
+    // plages horaires (« de 9h à 17h », « entre 10h et 11h », « 14h-16h »)
+    s = cut(s, `(?:de|entre) \\d{1,2} ?h(?: ?\\d{2})? ?(?:à|a|-|et|jusqu['’]?à) ?\\d{1,2} ?h(?: ?\\d{2})?|\\d{1,2} ?h(?: ?\\d{2})? ?- ?\\d{1,2} ?h(?: ?\\d{2})?`);
     // heures
     s = cut(s, `(?:à|a|vers|dès|des|avant|pour|de) ?\\d{1,2} ?h(?: ?\\d{2})?|\\d{1,2} ?h ?\\d{2}|\\d{1,2}:\\d{2}|à midi|a midi`);
     if (info.time) { const hh = +info.time.slice(0, 2); s = cut(s, `0?${hh} ?h(?: ?${info.time.slice(3)})?`); }
@@ -821,6 +838,8 @@
     out.kind = t.kind === 'periode' ? 'periode' : 'tache';
     if (out.kind === 'periode' && !out.due) out.kind = 'tache';
     if (out.start && out.due && out.start > out.due) out.start = null;
+    const pl = str(t.place, 80).trim();
+    out.place = pl || null;
     out.spawnedId = typeof t.spawnedId === 'string' && SAFE_ID.test(t.spawnedId) ? t.spawnedId : null;
     const r = t.recur;
     if (r && typeof r === 'object') {
@@ -839,6 +858,29 @@
     const keywords = Array.isArray(d.keywords) ? d.keywords.filter((k) => typeof k === 'string' && k.trim()).map((k) => k.trim().slice(0, 40)).slice(0, 60) : [];
     return { id, name: str(d.name, 40).trim() || `Domaine ${i + 1}`, weight: Math.round(num(typeof d.weight === 'string' ? Number(d.weight) : d.weight, 0, 100, 50)), color: typeof d.color === 'string' && HEX.test(d.color) ? d.color : '#94a3b8', keywords };
   }
+  // Lieux personnels (maison, école, travail…) et réglages des trajets
+  function sanitizePlace(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    const id = typeof p.id === 'string' && SAFE_ID.test(p.id) && !['__proto__', 'constructor', 'prototype'].includes(p.id) ? p.id : null;
+    if (!id) return null;
+    const out = { id, name: str(p.name, 30).trim() || 'Lieu' };
+    out.aliases = Array.isArray(p.aliases) ? p.aliases.filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim().slice(0, 30)).slice(0, 10) : [];
+    if (typeof p.lat === 'number' && typeof p.lon === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180) {
+      out.lat = Math.round(p.lat * 1e5) / 1e5; out.lon = Math.round(p.lon * 1e5) / 1e5;
+      out.label = str(p.label, 60).trim();
+    }
+    return out;
+  }
+  function sanitizePlan(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+    const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+    return {
+      mode: ['transports', 'voiture', 'velo', 'pied'].includes(c.mode) ? c.mode : 'transports',
+      dayStart: typeof c.dayStart === 'string' && HM.test(c.dayStart) ? c.dayStart : '08:00',
+      dayEnd: typeof c.dayEnd === 'string' && HM.test(c.dayEnd) ? c.dayEnd : '21:00',
+      returnHome: c.returnHome !== false,
+    };
+  }
   function sanitizeState(s) {
     const src = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
     const seen = new Set();
@@ -846,7 +888,12 @@
     let domains = src.profile && Array.isArray(src.profile.domains) ? src.profile.domains.slice(0, 30).map(sanitizeDomain).filter(Boolean) : [];
     const ids = new Set(); domains = domains.filter((d) => !ids.has(d.id) && ids.add(d.id));
     if (!domains.length) domains = JSON.parse(JSON.stringify(DEFAULT_DOMAINS));
-    return { version: 1, tasks, profile: { domains }, settingsUpdatedAt: num(src.settingsUpdatedAt, 0, Date.now() + 86400000, 0) };
+    const pids = new Set();
+    const places = src.profile && Array.isArray(src.profile.places) ? src.profile.places.slice(0, 20).map(sanitizePlace).filter((p) => p && !pids.has(p.id) && pids.add(p.id)) : [];
+    const profile = { domains, places };
+    const plan = sanitizePlan(src.profile && src.profile.plan);
+    if (plan) profile.plan = plan;
+    return { version: 1, tasks, profile, settingsUpdatedAt: num(src.settingsUpdatedAt, 0, Date.now() + 86400000, 0) };
   }
 
   // ---------- À trancher : les tâches qui traînent ----------
@@ -955,8 +1002,8 @@
 
   const Core = {
     parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
-    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
-    norm, splitDump, parseWhen, parseDuration, detectDomain, analyze,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
+    norm, splitDump, parseWhen, timeRange, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,
     DEFAULT_DOMAINS, DEFAULT_DOMAIN_FALLBACK, QUADRANTS, ymd, fromYmd, addDays, uid,
