@@ -58,7 +58,7 @@ async def main():
         ok('Matrice sans périodes', 'déplacement' not in mt and 'Stage' not in mt)
         ok('Matrice sans tâche pas commencée', 'Relancer les clients' not in mt)
         # Fiche tâche : période modifiable, contrôle début > fin
-        await pg.click('.tab[data-view=list]'); await pg.locator('#allTasks .task', has_text='Acheter du pain').click()
+        await pg.click('.tab[data-view=list]'); await pg.locator('#allTasks .task', has_text='Acheter du pain').click(); await pg.click('[data-m=edit]')
         await pg.fill('#eStart','2026-12-20'); await pg.fill('#eDue','2026-12-10'); await pg.click('#eSave'); await pg.wait_for_timeout(100)
         ok('Début après fin refusé', 'Le début doit' in await pg.inner_text('#toast'))
         await pg.fill('#eStart','2026-12-20'); await pg.fill('#eDue','2026-12-22'); await pg.select_option('#eKind','periode'); await pg.click('#eSave'); await pg.wait_for_timeout(150)

@@ -482,7 +482,7 @@
         const extra = (s.transit || []).length ? '\nPendant le trajet : ' + s.transit.map((x) => x.title).join(', ') : '';
         evs.push({ uid: `dep-${date}-${s.dep}-${(s.to && s.to.key) || 'x'}`, title: `${(MODES[mode] || MODES.transports).ico} Partir → ${s.to ? s.to.label : ''}`, desc: `Trajet estimé ≈ ${C.fmtDur(s.min)}, arrivée vers ${hm(s.arr)}${extra}`, start: at(s.dep), durationMin: s.min, allDay: false, alarms: [10, 0] });
       } else if (s.type === 'task' || s.type === 'errand') {
-        evs.push({ uid: `bloc-${s.id}-${date}-${s.start}`, title: (s.type === 'errand' ? '🛍 ' : '') + s.title + (s.chunk ? ` (${C.fmtDur(s.work)})` : ''), desc: s.why || 'Planifié par Cerveau Libre', start: at(s.start), durationMin: Math.max(5, s.end - s.start), allDay: false, alarms: [0] });
+        evs.push({ uid: `bloc-${s.id}-${date}-${s.start}`, taskId: s.id, title: (s.type === 'errand' ? '🛍 ' : '') + s.title + (s.chunk ? ` (${C.fmtDur(s.work)})` : ''), desc: s.why || 'Planifié par Cerveau Libre', start: at(s.start), durationMin: Math.max(5, s.end - s.start), allDay: false, alarms: [0] });
       }
     }
     return evs;

@@ -5,6 +5,7 @@ const path = require('path');
 const C = require(path.join(__dirname, '..', 'core.js'));
 const now = new Date(2026, 10, 30, 19, 30);
 let pass = 0, fail = 0;
+const ok = (name, cond) => check(name, !!cond, true);
 function check(name, got, exp) {
   if (JSON.stringify(got) === JSON.stringify(exp)) pass++;
   else { fail++; console.log(`✗ ${name} : attendu ${JSON.stringify(exp)}, obtenu ${JSON.stringify(got)}`); }
@@ -229,7 +230,8 @@ const evil = C.sanitizeState({ profile: { domains: [{ id: 'x"><b>', name: '<i>',
 check('sécurité : id piégé rejeté', evil.profile.domains.map((d) => d.id), ['ok']);
 check('sécurité : couleur assainie', evil.profile.domains[0].color, '#94a3b8');
 check('sécurité : __proto__ rejeté', evil.tasks.map((t) => t.id), ['a']);
-check('sécurité : champs bornés', [evil.tasks[0].title.length, evil.tasks[0].due, evil.tasks[0].time, evil.tasks[0].durationMin, evil.tasks[0].recur], [300, null, null, 1, null]);
+check('sécurité : champs bornés', [evil.tasks[0].title.length, evil.tasks[0].due, evil.tasks[0].time, evil.tasks[0].durationMin, evil.tasks[0].recur], [120, null, null, 1, null]);
+check('sécurité : titre trop long -> le reste part dans le détail, borné', evil.tasks[0].detail.length > 0 && evil.tasks[0].detail.length <= 20000, true);
 check('sécurité : état vide -> domaines par défaut', C.sanitizeState(null).profile.domains.length, C.DEFAULT_DOMAINS.length);
 
 // 17. Périodes et fenêtres de dates (référence : jeudi 3/12/2026)
@@ -311,6 +313,64 @@ check('export global : échéances + périodes + débuts', C.allDeadlineEvents([
 const s2 = C.sanitizeState({ tasks: [{ id: 'p', title: 'x', kind: 'periode', start: '2026-12-10', due: '2026-12-01' }, { id: 'q', title: 'y', kind: '<b>', start: 'bientôt' }] });
 check('période sans fin cohérente : début retiré', s2.tasks[0].start, null);
 check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache', null]);
+
+// 24. Fiche mission : titre court + détail (session 6)
+{
+  const N = new Date(2026, 11, 14, 20, 0);
+  const pp = C.analyze("Faire un PowerPoint pour vendredi : 10 slides sur Zara, l'envoyer à Mme Durand", null, N);
+  check('fiche : titre court', pp.title, 'Faire un PowerPoint');
+  check('fiche : la suite va dans le détail', pp.detail, "10 slides sur Zara, l'envoyer à Mme Durand");
+  check('fiche : étapes de diaporama proposées', [pp.steps.length, pp.steps[0].done], [7, false]);
+  check('fiche : durée réaliste et pas « à abandonner »', [pp.durationMin, C.quadrant(pp, null, N) <= 2], [150, true]);
+  check('fiche : personne repérée', pp.person, 'Mme Durand');
+  check('action ponctuelle = pas d\'étapes', [C.analyze('Envoyer le devis au client', null, N).steps, C.analyze('appeler la banque dans 2h', null, N).steps], [undefined, undefined]);
+  check('« rdv : dentiste » reste un titre', C.analyze('Rdv : dentiste 14h', null, N).detail, undefined);
+  // Titres trop longs écrits ailleurs (ex. par un assistant) : découpés sans perte
+  const long = 'Préparer le dossier ACD109 PAC pour le comité de direction. Reprendre le cas et le budget.\n# Consignes\n- 5 pages\n' + '- ligne\n'.repeat(300);
+  const L = C.sanitizeTask({ id: 'L', title: long });
+  check('titre long : coupé à la 1re phrase', L.title, 'Préparer le dossier ACD109 PAC pour le comité de direction.');
+  ok('titre long : rien de perdu', L.detail.startsWith('Reprendre le cas et le budget.') && L.detail.split('\n').length >= 300);
+  check('titre long sans ponctuation : coupé à un espace', C.sanitizeTask({ id: 'M', title: 'mot '.repeat(80) }).title.length <= 120, true);
+  // Champs écrits par Loulou : conservés à la synchro
+  const lou = C.sanitizeState({ tasks: [{ id: 'x1', title: 'Dossier', detail: 'Tout le contexte', steps: ['A', { text: 'B', done: true }, '', 42], links: ['https://drive.google.com/abc', { label: 'Prof', url: 'mailto:prof@ex.fr' }, 'javascript:alert(1)', { url: 'data:text/html,x' }], person: 'Karim', waitingFor: 'la CAF', reminderFreq: 'day', reminderTime: '08:30', pinned: true }] }).tasks[0];
+  check('Loulou : détail gardé', lou.detail, 'Tout le contexte');
+  check('Loulou : étapes texte ou objet', lou.steps.map((x) => [x.text, x.done]), [['A', false], ['B', true]]);
+  check('Loulou : liens dangereux refusés', lou.links.map((l) => l.label), ['drive.google.com', 'Prof']);
+  check('Loulou : en attente écrit simplement', lou.waitingFor.who, 'la CAF');
+  check('Loulou : rappel, épingle', [lou.reminderFreq, lou.reminderTime, lou.pinned], ['day', '08:30', true]);
+  check('ancien fichier : aucun champ inventé', Object.keys(C.sanitizeTask({ id: 'o', title: 'Ancienne' })).filter((k) => ['detail', 'steps', 'links', 'person', 'waitingFor', 'pinned', 'reminderFreq'].includes(k)), []);
+  // En attente de quelqu'un
+  const w = C.analyze('En attente de Karim pour le devis, relancer jeudi', null, N);
+  check('attente : qui et relance', [w.waitingFor.who, w.waitingFor.followUp], ['Karim', '2026-12-17']);
+  check('attente : hors de la liste d\'actions avant la relance', [C.isActionable(w, N), C.isActionable(w, new Date(2026, 11, 17, 9))], [false, true]);
+  check('attente : relance par défaut à 3 jours', C.followUpDate({ waitingFor: { who: 'X', since: '2026-12-14' } }), '2026-12-17');
+  // Épinglée = passe devant
+  const A = C.analyze('Réviser le partiel pour demain !!', null, N), B = C.analyze('Ranger le bureau', null, N);
+  B.pinned = true;
+  check('épinglée : prochaine action', C.nextAction([A, B], null, {}, N).task.id, B.id);
+  check('épinglée : 1re du plan', C.dayPlan([A, B], null, N)[0].task.id, B.id);
+  // Recherche plein texte
+  ok('recherche : dans le détail et les étapes', C.searchText(pp).includes('zara') && C.searchText(pp).includes('diapos'));
+  // Lien du rappel : la fiche voyage dans l'adresse (accents compris)
+  const enc = C.encodeMission(pp), dec = C.decodeMission(enc);
+  check('lien : fiche décodée', [dec.id, dec.title, dec.detail, dec.steps.length], [pp.id, 'Faire un PowerPoint', "10 slides sur Zara, l'envoyer à Mme Durand", 7]);
+  ok('lien : caractères sûrs pour une adresse', /^[A-Za-z0-9_-]+$/.test(enc));
+  check('lien abîmé : rien', C.decodeMission('!!!pas-une-fiche'), null);
+  const trap = C.decodeMission(Buffer.from(JSON.stringify({ i: '__proto__', t: '<img src=x>', l: [['x', 'javascript:alert(1)']] })).toString('base64'));
+  check('lien piégé : filtré', [trap.id, trap.links], ['lien', undefined]);
+  // Rappels : titre court, fiche + lien dans la description, rappel répété sans doublon
+  const evs = C.withMission([C.taskToEvent(pp, null, N)], [pp], 'https://nanouxit.github.io/free-brain/');
+  ok('rappel : titre seul', evs[0].title === 'Faire un PowerPoint');
+  ok('rappel : prochaine étape + détail + lien', /Prochaine étape : Relire la consigne/.test(evs[0].desc) && /Zara/.test(evs[0].desc) && /Ouvrir la fiche : https:\/\/nanouxit\.github\.io\/free-brain\/#m=/.test(evs[0].desc));
+  const icsTxt = C.buildICS(evs).replace(/\r\n /g, '');
+  ok('rappel : champ URL', /\r\nURL:https:\/\/nanouxit\.github\.io\/free-brain\/#m=[A-Za-z0-9_-]+\r\n/.test(icsTxt));
+  pp.reminderFreq = 'day';
+  const rem = C.reminderEvent(pp, N);
+  check('rappel quotidien jusqu\'à l\'échéance', [rem.rrule, rem.start.getHours(), C.ymd(rem.start)], ['FREQ=DAILY;UNTIL=20261218T235959', 9, '2026-12-15']);
+  ok('rappel quotidien dans le fichier', /RRULE:FREQ=DAILY;UNTIL=20261218T235959/.test(C.buildICS([rem])));
+  check('règle de répétition piégée refusée', /RRULE/.test(C.buildICS([{ ...rem, rrule: 'FREQ=SECONDLY;X=1' }])), false);
+  check('URL non https refusée dans le fichier', /URL:/.test(C.buildICS([{ ...evs[0], url: 'javascript:alert(1)' }])), false);
+}
 
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

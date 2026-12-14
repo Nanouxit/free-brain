@@ -367,3 +367,52 @@ body { font-size: 1rem; line-height: 1.5; }
   .pl-modes { margin-left: 0; }
   .tl .tl-time { flex-basis: 2.8rem; font-size: .8rem; }
 }
+
+/* ---------- Session 6 : fiche mission ---------- */
+.sheet.mission { max-height: 94vh; overflow-y: auto; }
+.sheet.mission .sheet-head .eyebrow { display: flex; align-items: center; gap: 8px; font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--muted); }
+.sheet.mission .sheet-head .due-chip { position: static; text-transform: none; letter-spacing: 0; }
+.m-title { font-size: 1.35rem; line-height: 1.25; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.m-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.m-why { font-size: .84rem; color: var(--muted); margin-bottom: 8px; }
+.m-note, .m-banner { border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: .9rem; line-height: 1.45; background: var(--surface-2); }
+.m-banner.pin { background: rgba(62, 99, 221, .12); }
+.m-banner.wait { background: rgba(217, 115, 13, .13); }
+.m-banner .row { margin-top: 8px; }
+.m-sec { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.m-sec h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.m-progress { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-bottom: 8px; }
+.m-progress i { display: block; height: 100%; background: var(--ok); border-radius: 99px; transition: width .25s; }
+.m-steps { list-style: none; margin: 0; padding: 0; }
+.m-steps li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.m-steps li.done .m-step-t { text-decoration: line-through; opacity: .55; }
+.m-steps li.next .m-step-t { font-weight: 600; }
+.m-step-t { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.m-box { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 7px; border: 2px solid var(--muted); background: transparent; color: #fff; font-size: .8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.m-steps li.done .m-box { background: var(--ok); border-color: var(--ok); }
+span.m-box { border: 0; color: var(--text); font-size: 1.05rem; }
+.icon-btn.small { width: 28px; height: 28px; font-size: .8rem; opacity: .55; }
+.icon-btn.small:hover, .icon-btn.small:focus-visible { opacity: 1; }
+.btn.small { padding: 3px 10px; font-size: .8rem; }
+.m-add { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.m-add input { flex: 1 1 160px; min-width: 0; }
+.m-detail { font-size: .95rem; line-height: 1.55; overflow-wrap: anywhere; }
+.m-detail.clamp { max-height: 22em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+.md p { margin: 0 0 .5em; }
+.md h4 { margin: .8em 0 .3em; font-size: 1rem; }
+.md ul, .md ol { margin: 0 0 .6em; padding-left: 1.3em; }
+.md li { margin: .15em 0; }
+.md li.todo { list-style: none; margin-left: -1.1em; }
+.md code { background: var(--surface-2); border-radius: 5px; padding: 0 4px; font-size: .9em; }
+.md a, .m-links a { color: var(--accent); }
+#mDetail { width: 100%; font: inherit; font-size: .95rem; line-height: 1.5; min-height: 12em; }
+.m-links { list-style: none; margin: 0; padding: 0; }
+.m-links li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; }
+.m-links a { text-decoration: none; overflow-wrap: anywhere; }
+.m-actions { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding: 12px 0 calc(6px + var(--safe-b)); margin-top: 8px; position: sticky; bottom: calc(-1 * var(--safe-b)); background: var(--surface); }
+.m-actions .btn.primary, .m-actions .btn.ok { flex: 1 1 40%; }
+.next-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: .9rem; line-height: 1.35; }
+.next-step .btn { padding: 4px 10px; font-size: .82rem; }
+.pill.steps { font-variant-numeric: tabular-nums; }
+.pill.wait { background: rgba(217, 115, 13, .15); }
+.pill.pin { background: rgba(62, 99, 221, .15); }

@@ -1,5 +1,23 @@
 # Historique des versions
 
+## Version 6 : titre court, fiche mission derrière
+
+- **Titre court, détail derrière** : le titre est ce qui s'affiche dans les rappels et le plan ; un clic sur une tâche ouvre sa **fiche mission** : détail mis en forme (titres, listes, gras, liens), étapes à cocher avec barre de progression, liens et fichiers, personne, lieu.
+- **Plus de titres de 300 lignes** : un titre trop long ou sur plusieurs lignes (écrit à la main ou par un assistant dans le fichier de synchro) est coupé à la première phrase ; tout le reste part dans le détail, rien n'est perdu.
+- **Correctif important** : jusqu'ici, la synchronisation effaçait les champs inconnus de l'appli et coupait les titres à 300 caractères. Le détail, les étapes et les liens sont maintenant conservés.
+- **Étapes proposées automatiquement** pour les missions reconnues (diaporama, oral, dossier, révisions, candidature, entretien, devis, démarche administrative, voyage, déménagement), avec une durée réaliste. Rien pour les actions ponctuelles (« envoyer le devis », « appeler la banque »).
+- **Saisie** : « titre : détail » range le détail dans la fiche ; la personne (« appeler Sophie », « avec M. Dupont ») est repérée.
+- **La prochaine étape partout** : sur la carte « Ta prochaine action » (avec « ✓ Étape faite »), en mode Focus et dans les rappels.
+- **Rappels qui mènent à la fiche** : dans le calendrier, le titre seul s'affiche ; en ouvrant l'événement, la prochaine étape, le détail, les étapes et un lien « Ouvrir la fiche ». La fiche voyage dans le lien : elle s'affiche même dans Safari, qui ne voit pas les données de l'appli installée.
+- **Rappels fréquents sans doublons** : « Me le rappeler chaque jour / chaque semaine » jusqu'à l'échéance, en un seul événement répété.
+- **En attente de quelqu'un** : la tâche sort de ta liste d'actions jusqu'à la relance (3 jours par défaut), puis revient avec « Relance Karim ». Boutons « J'ai relancé » et « C'est reçu ».
+- **Épingler** : une tâche épinglée passe devant tout (grenouille du jour).
+- **Recherche plein texte** : titres, détails, étapes, personnes, liens, tâches faites comprises.
+- **Format documenté** pour écrire directement dans le fichier de synchro : `docs/format-taches.md`.
+- **Tests** : 33 tests du moteur en plus (232) et 43 scénarios dans le navigateur (`fiche.py`), dont la sécurité du détail (aucun code exécuté, liens dangereux refusés).
+
+---
+
 ## Version 5 : organiser ma journée (ordre logique, lieux, trajets)
 
 - **🧭 Organiser ma journée** : l'app enchaîne rendez-vous, trajets et tâches dans un ordre logique, et calcule l'heure de départ de chaque trajet.

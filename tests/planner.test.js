@@ -84,7 +84,10 @@ const firstMove = p1.steps.find((s) => s.type === 'move' && s.to && s.to.label =
 ok('départ pour Paris calculé avant 14h', firstMove && firstMove.arr <= 14 * 60 - 5);
 const fixedOrder = p1.steps.filter((s) => s.type === 'fixed').map((s) => s.placeLabel);
 check('enchaîne Paris → Évry → Massy', fixedOrder, ['Paris', 'Évry', 'Massy']);
-check('termine par le retour à la maison', p1.steps[p1.steps.length - 1].home, true);
+const back = p1.steps.map((s) => s.type).lastIndexOf('move');
+check('dernier trajet : vers la maison', p1.steps[back].to.label, 'Maison');
+ok('rentre à la maison après le dernier rdv', back > p1.steps.map((s) => s.type).lastIndexOf('fixed'));
+ok('après le retour : seulement des tâches à la maison', p1.steps.slice(back + 1).every((s) => s.place && s.place.label === 'Maison'));
 const placed1 = new Set(p1.steps.filter((s) => s.id).map((s) => s.title).concat(p1.steps.flatMap((s) => (s.transit || []).map((x) => x.title))));
 ok('urgent placé : le devis', placed1.has('Envoyer le devis au client'));
 ok('urgent placé : la révision', placed1.has('Réviser le partiel de droit'));

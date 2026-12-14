@@ -165,7 +165,7 @@
 
       <div class="card">
         <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
-        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>O</kbd> organiser ma journée · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
+        <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>O</kbd> organiser ma journée · <kbd>Entrée</kbd> ouvrir la fiche d'une tâche · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
 
       <div class="card">
@@ -192,6 +192,8 @@
         <b>échéances</b> « pour demain », « avant vendredi », « le 15 », « le 5 décembre », « à 14h30 » ·
         <b>périodes</b> « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier » ·
         <b>à partir de</b> « à partir du 8 relancer les clients » ·
+        <b>détail</b> « Faire le diaporama pour vendredi : 10 slides sur Zara, l'envoyer à Mme Durand » (le titre reste court, le reste va dans la fiche) ·
+        <b>en attente</b> « en attente de Karim pour le devis, relancer jeudi » ·
         <b>lieux</b> « rdv à Massy à 14h », « cours au cnam de 9h à 12h », « train à Massy TGV à 17h50 » ·
         <b>répétitions</b> « tous les lundis » · <b>durées</b> « (30 min) » · « urgent », « un jour peut-être ».</p>
       <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;maman part le 26 décembre et revient le 2 janvier&#10;stage du 5 au 9 janvier&#10;regarder une série un jour peut-être"></textarea>
@@ -245,6 +247,17 @@
         <button class="btn ghost" id="eIcs">Rappel calendrier</button>
         <button class="btn primary" id="eSave">Enregistrer</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Fiche mission : tout le détail derrière un titre court -->
+  <div class="sheet-backdrop" id="missionSheet" hidden>
+    <div class="sheet mission" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+      <div class="sheet-head">
+        <span class="eyebrow" id="mEyebrow">Fiche mission</span>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <div id="mBody"></div>
     </div>
   </div>
 

@@ -416,6 +416,32 @@
         periodTitle = !subj || /^(je|j'|moi)$/i.test(subj) ? 'Mon déplacement' : `${subj.charAt(0).toUpperCase() + subj.slice(1)} en déplacement`;
       }
     }
+    // « Faire le diaporama pour vendredi : 10 slides sur Zara, l'envoyer à Mme X » -> titre + détail
+    let detail = '';
+    {
+      const src = String(rawForTitle);
+      const m = src.match(/^(.*?\S)\s*:\s+(.+)$/s);
+      if (m && m[1].trim().split(/\s+/).length >= 2 && m[2].trim().split(/\s+/).length >= 3 && !/\d$/.test(m[1])) { rawForTitle = m[1]; detail = m[2].trim(); }
+    }
+    // En attente de quelqu'un / personne concernée
+    let waitingFor = null, person = null;
+    {
+      const src = String(raw).normalize('NFC');
+      const k = normKeep(src);
+      const w = k.match(/\b(?:en attente d(?:e |u |')|j'attends (?:(?:la reponse|le retour|l'accord|la validation|le feu vert|un retour|le mail|l'appel) )?d(?:e |u |')|attendre (?:la reponse|le retour|l'accord|la validation|le feu vert|un retour|le mail|l'appel) d(?:e |u |'))(?:la |le |l')?/);
+      if (w) {
+        const after = src.slice(w.index + w[0].length);
+        const who = after.split(/\s+(?:pour|sur|avant|concernant|au sujet|à propos|a propos|depuis|et|puis)\b|[,.;:!?(]/i)[0].trim().split(/\s+/).slice(0, 3).join(' ');
+        if (who) waitingFor = { who: who.charAt(0).toUpperCase() + who.slice(1), since: ymd(now), followUp: null };
+      }
+      const VERB = /(?<=^|[\s,;('’])(?:avec|appeler|rappeler|relancer|voir|écrire à|ecrire a|envoyer à|répondre à|repondre a)\s+/giu;
+      let vm;
+      while (!person && (vm = VERB.exec(src))) {
+        const pm = src.slice(vm.index + vm[0].length).match(/^((?:M\.|Mme|Mr|Me|Dr)\s+)?([A-ZÀ-Ý][\p{L}'-]+)/u);
+        if (pm && !/^(Le|La|Les|Mon|Ma|Mes|Un|Une|Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|Demain)$/.test(pm[2])) person = ((pm[1] || '') + pm[2]).trim();
+      }
+      if (waitingFor && !person) person = waitingFor.who;
+    }
     const dur = parseDuration(raw);
     const domain = detectDomain(raw, domains);
     const recur = parseRecurrence(raw);
@@ -435,9 +461,15 @@
     if (URGENT_KW.some((k) => hasKw(t, k))) urgBonus += 25;
     const delegate = DELEGATE_KW.some((k) => hasKw(t, k));
 
+    let title = periodTitle || cleanTitle(rawForTitle, { due: when.due, time: when.time, durationExplicit: dur.explicit });
+    if (title.length > TITLE_MAX) { const sp = splitTitle(title); title = sp.title; detail = [sp.rest, detail].filter(Boolean).join('\n'); }
+    const steps = kind === 'periode' || waitingFor ? [] : missionTemplate(title + ' ' + raw);
+    // Une mission reconnue (diaporama, dossier, révisions…) n'est pas une tâche de 10 min : durée réaliste + petit enjeu
+    if (steps.length && !dur.explicit) { dur.min = missionMinutes(title + ' ' + raw) || dur.min; impBonus += 10; }
+    if (waitingFor && when.due) waitingFor.followUp = when.due;
     const task = {
       id: uid(),
-      title: (periodTitle || cleanTitle(rawForTitle, { due: when.due, time: when.time, durationExplicit: dur.explicit })).slice(0, 300),
+      title: title.slice(0, 300),
       raw: String(raw),
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -456,6 +488,10 @@
       manualQuadrant: null,
       source: 'regles',
     };
+    if (detail) task.detail = detail.slice(0, 20000);
+    if (steps.length) task.steps = makeSteps(steps);
+    if (waitingFor) task.waitingFor = waitingFor;
+    if (person) task.person = person.slice(0, 60);
     return task;
   }
 
@@ -548,7 +584,7 @@
     return 'encours';
   }
   // Une tâche est « à faire » si ce n'est ni une période, ni une tâche qui n'a pas encore commencé
-  function isActionable(t, now) { return !t.done && !t.deleted && !isPeriod(t) && !notStarted(t, now); }
+  function isActionable(t, now) { return !t.done && !t.deleted && !isPeriod(t) && !notStarted(t, now) && !isWaiting(t, now); }
   const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   const JOURS_COURTS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
   function fmtDay(s, withWeekday) {
@@ -656,6 +692,7 @@
       if (energy === 'basse') s += x.durationMin <= 15 ? 15 : x.durationMin >= 60 ? -15 : 0;
       if (energy === 'haute' && q <= 2 && x.durationMin >= 60) s += 8; // manger la grenouille
       if (x.durationMin <= 2 + 3) s += 6; // règle des 2 minutes
+      if (x.pinned) s += 1000; // épinglée par toi : passe devant
       return { task: x, s, q };
     }).sort((a, b) => b.s - a.s);
     return ranked[0];
@@ -692,6 +729,15 @@
     }, -1);
     const overdueFirst = plan.length && daysLeft(plan[0].task, now) !== null && daysLeft(plan[0].task, now) < 0;
     if (frogIdx > 0 && !overdueFirst) { const [f] = plan.splice(frogIdx, 1); plan.unshift(f); }
+    // Une tâche épinglée devient la grenouille du jour, quoi qu'il arrive
+    const pin = active.find((x) => x.pinned);
+    if (pin) {
+      const i = plan.findIndex((r) => r.task.id === pin.id);
+      const r = i >= 0 ? plan.splice(i, 1)[0] : { task: pin, q: quadrant(pin, profile, now), s: score(pin, profile, now) };
+      plan.unshift(r);
+      plan = plan.slice(0, max);
+      return plan.map((x, k) => ({ ...x, frog: k === 0 }));
+    }
     return plan.map((r, i) => ({ ...r, frog: i === 0 && r.q <= 2 && r.task.durationMin >= 45 }));
   }
 
@@ -725,6 +771,8 @@
       }
       lines.push(`SUMMARY:${icsEscape(e.title)}`);
       if (e.desc) lines.push(`DESCRIPTION:${icsEscape(e.desc)}`);
+      if (e.url && /^https:\/\/[^\s]+$/.test(e.url)) lines.push(`URL:${e.url}`);
+      if (e.rrule && /^FREQ=(DAILY|WEEKLY);(UNTIL=\d{8}T\d{6}|COUNT=\d{1,3})$/.test(e.rrule)) lines.push(`RRULE:${e.rrule}`);
       for (const a of e.alarms || []) {
         const trig = a >= 0 ? `-PT${a}M` : `PT${-a}M`;
         lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(e.title)}`, `TRIGGER:${trig}`, 'END:VALARM');
@@ -738,16 +786,16 @@
   // Une tâche -> un événement avec rappels adaptés à son importance
   function taskToEvent(task, profile, now) {
     const q = quadrant(task, profile, now);
-    const desc = `Quadrant : ${QUADRANTS[q].name}\n${explain(task, profile, now)}`;
+    const desc = `Pourquoi : ${QUADRANTS[q].name.toLowerCase()} · ${explain(task, profile, now)}`;
     if (task.due && task.time) {
       const [h, mi] = task.time.split(':').map(Number);
       const d = fromYmd(task.due); d.setHours(h, mi, 0, 0);
-      return { uid: task.id, title: task.title, desc, start: d, durationMin: task.durationMin, allDay: false, alarms: q <= 2 ? [60, 10] : [15] };
+      return { uid: task.id, taskId: task.id, title: task.title, desc, start: d, durationMin: task.durationMin, allDay: false, alarms: q <= 2 ? [60, 10] : [15] };
     }
     const day = task.due ? fromYmd(task.due) : startOfDay(now || new Date());
     // journée entière : rappel la veille à 18 h (si important) et le jour même à 9 h
     const alarms = q <= 2 ? [360, -540] : [-540];
-    return { uid: task.id, title: task.title, desc, start: day, allDay: true, alarms };
+    return { uid: task.id, taskId: task.id, title: task.title, desc, start: day, allDay: true, alarms };
   }
 
   // Une période -> un événement sur plusieurs jours (rappel la veille à 18 h) + un rappel le dernier jour
@@ -766,7 +814,9 @@
       if (t.done || t.deleted) continue;
       if (isPeriod(t)) { if (periodStatus(t, now) !== 'fini') evs.push(...periodToEvents(t)); continue; }
       if (t.due && daysLeft(t, now) >= 0) evs.push(taskToEvent(t, profile, now));
-      if (notStarted(t, now)) evs.push({ uid: t.id + '-debut', title: '▶ Commencer : ' + t.title, desc: t.due ? `Échéance ${fmtDay(t.due)}` : '', start: fromYmd(t.start), allDay: true, alarms: [-540] });
+      const rem = reminderEvent(t, now);
+      if (rem) evs.push(rem);
+      if (notStarted(t, now)) evs.push({ uid: t.id + '-debut', taskId: t.id, title: '▶ Commencer : ' + t.title, desc: t.due ? `Échéance ${fmtDay(t.due)}` : '', start: fromYmd(t.start), allDay: true, alarms: [-540] });
     }
     return evs;
   }
@@ -780,7 +830,7 @@
       const t = r.task;
       if (endHour && (cur.getHours() >= endHour || cur.getDate() !== new Date(startAt).getDate())) break; // pas de créneau la nuit
       if (t.due && t.time && t.due === ymd(cur)) continue; // déjà à heure fixe
-      evs.push({ uid: t.id + '-bloc-' + ymd(cur), title: (r.frog ? '🐸 ' : '') + t.title, desc: 'Bloc planifié par Agenda Cerveau Libre', start: new Date(cur), durationMin: t.durationMin, allDay: false, alarms: [0] });
+      evs.push({ uid: t.id + '-bloc-' + ymd(cur), taskId: t.id, title: (r.frog ? '🐸 ' : '') + t.title, desc: 'Bloc planifié par Agenda Cerveau Libre', start: new Date(cur), durationMin: t.durationMin, allDay: false, alarms: [0] });
       cur = new Date(cur.getTime() + (t.durationMin + breakMin) * 60000);
     }
     return evs;
@@ -806,6 +856,132 @@
 
   // ---------- Sécurité : tout ce qui entre (stockage, import, synchro) est filtré ----------
   const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+  // ---------- Fiche mission : titre court + détail ----------
+  const TITLE_MAX = 120;
+  // Un titre trop long (ou sur plusieurs lignes) devient « titre court + détail », sans rien perdre
+  function splitTitle(text) {
+    const src = String(text || '').replace(/\r/g, '').trim();
+    const lines = src.split('\n');
+    let first = (lines.shift() || '').trim().replace(/^#+\s*/, '').replace(/^[-*•]\s+/, '').replace(/\*\*/g, '');
+    let rest = lines.join('\n').trim();
+    if (first.length > 70) {
+      const m = first.match(/^(.{15,120}?[.!?:;])(?=\s|$)/);
+      let cut = m ? m[1].length : first.length > TITLE_MAX ? first.lastIndexOf(' ', TITLE_MAX) : first.length;
+      if (cut < 30 && first.length > TITLE_MAX) cut = TITLE_MAX;
+      rest = (first.slice(cut).trim() + (rest ? '\n' + rest : '')).trim();
+      first = first.slice(0, cut).trim();
+    }
+    first = first.replace(/[\s:;,–-]+$/, '');
+    return { title: first || 'Tâche', rest };
+  }
+  // Étapes proposées automatiquement selon le type de mission (aucune pour les tâches simples)
+  const MISSION_TEMPLATES = [
+    { re: /\b(diaporama|powerpoint|power point|ppt|slides?|keynote|canva|presentation|expose|soutenance|pitch)\b/, min: 150, steps: ['Relire la consigne : ce qui est attendu, durée, format', 'Faire le plan (une idée par diapo)', 'Rassembler le contenu : chiffres, exemples, visuels', 'Créer les diapos', 'Relire : fautes, sources, lisibilité', 'Répéter à voix haute, chrono en main', 'Envoyer ou déposer le fichier'] },
+    { re: /\b(oral|grand oral)\b/, min: 90, steps: ['Relire la consigne et la durée', 'Faire le plan de l\'oral', 'Préparer les notes ou le conducteur', 'Répéter à voix haute, chrono en main', 'Préparer les questions probables'] },
+    { re: /\b(memoire|dossier|rapport|note de synthese|dissertation|redaction|rediger|devoir maison|dm|compte rendu|synthese|fiche de lecture)\b/, min: 180, steps: ['Relire la consigne et le barème', 'Rassembler les sources', 'Faire le plan détaillé', 'Rédiger le premier jet', 'Relire, corriger, mettre en forme', 'Vérifier les sources et la bibliographie', 'Rendre ou déposer'] },
+    { re: /\b(reviser|revision|revisions|partiel|partiels|examen|exam|controle|qcm|ds|bac blanc)\b/, min: 120, steps: ['Lister les chapitres à revoir', 'Faire ou relire les fiches', 'S\'entraîner sur des sujets ou exercices', 'Revoir les points faibles', 'Préparer le matériel et la convocation'] },
+    { re: /\b(candidature|postuler|lettre de motivation|cv|monmaster|parcoursup)\b/, min: 90, steps: ['Relire l\'offre ou la formation, noter les mots-clés', 'Adapter le CV', 'Écrire la lettre', 'Faire relire', 'Envoyer et noter la date de relance'] },
+    { re: /\b(entretien)\b/, min: 60, steps: ['Relire l\'offre et l\'entreprise', 'Préparer une présentation de 2 min', 'Préparer 3 questions à poser', 'Vérifier le trajet et la tenue'] },
+    { re: /\b(devis|appel d'offres|appel d offres|ao|proposition commerciale|chiffrage)\b/, min: 90, steps: ['Relire le besoin du client', 'Chiffrer', 'Rédiger le document', 'Faire valider', 'Envoyer et prévoir la relance'] },
+    { re: /\b(dossier administratif|dossier caf|declaration|formulaire|demarche|resilier|resiliation|renouveler|renouvellement|carte vitale|passeport|carte d'identite|demande d'apl|demande de bourse)\b/, min: 30, steps: ['Rassembler les papiers nécessaires', 'Remplir le formulaire ou préparer l\'appel', 'Envoyer ou déposer', 'Garder le justificatif et noter la date'] },
+    { re: /\b(voyage|valise|partir en|depart en|vacances)\b/, min: 60, steps: ['Vérifier billets et horaires', 'Préparer papiers et chargeurs', 'Faire la valise', 'Prévenir et organiser l\'absence'] },
+    { re: /\b(demenagement|demenager)\b/, min: 240, steps: ['Trier et donner', 'Réserver camion ou déménageurs', 'Faire les cartons', 'Changer d\'adresse (CAF, banque, impôts…)', 'État des lieux'] },
+  ];
+  // Une action ponctuelle (« envoyer le devis », « appeler la banque ») n'est pas une mission à découper
+  const QUICK_START = /^\s*(appeler|telephoner|rappeler|envoyer|renvoyer|payer|poster|repondre|relancer|imprimer|acheter|deposer|recuperer|signer|transferer|confirmer|reserver)\b/;
+  function missionTemplate(text) {
+    const t = norm(text).replace(/'/g, "'");
+    if (QUICK_START.test(t)) return [];
+    const tpl = MISSION_TEMPLATES.find((m) => m.re.test(t));
+    return tpl ? tpl.steps.slice() : [];
+  }
+  const missionMinutes = (text) => { const t = norm(text); if (QUICK_START.test(t)) return null; const tpl = MISSION_TEMPLATES.find((m) => m.re.test(t)); return tpl ? tpl.min : null; };
+  const stepId = () => 's' + Math.random().toString(36).slice(2, 8);
+  const makeSteps = (list) => list.map((text) => ({ id: stepId(), text, done: false }));
+  // En attente de quelqu'un : bloqué jusqu'à la date de relance (3 jours par défaut)
+  function followUpDate(t) {
+    const w = t.waitingFor;
+    if (!w) return null;
+    if (w.followUp) return w.followUp;
+    const base = w.since ? fromYmd(w.since) : new Date(t.createdAt || Date.now());
+    return ymd(addDays(base, 3));
+  }
+  function isWaiting(t, now) { const f = followUpDate(t); return !!f && f > ymd(now || new Date()); }
+  // Texte cherchable d'une tâche : titre, détail, étapes, personne, lieu, liens
+  function searchText(t) {
+    return norm([t.title, t.detail, (t.steps || []).map((x) => x.text).join(' '), t.person, t.place, t.waitingFor && t.waitingFor.who, (t.links || []).map((l) => l.label + ' ' + l.url).join(' ')].filter(Boolean).join(' '));
+  }
+  const stepProgress = (t) => { const st = t.steps || []; return st.length ? { done: st.filter((x) => x.done).length, total: st.length, next: st.find((x) => !x.done) || null } : null; };
+  // Fiche transportée dans le lien du rappel (partie après #, jamais envoyée sur Internet)
+  function b64urlEncode(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return (typeof btoa === 'function' ? btoa(bin) : Buffer.from(bin, 'binary').toString('base64')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64urlDecode(s) {
+    const b = String(s).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = typeof atob === 'function' ? atob(b) : Buffer.from(b, 'base64').toString('binary');
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+  function encodeMission(t) {
+    const d = { i: t.id, t: t.title.slice(0, 120) };
+    if (t.due) d.d = t.due;
+    if (t.time) d.h = t.time;
+    if (t.detail) d.x = t.detail.length > 700 ? t.detail.slice(0, 700).replace(/\s+\S*$/, '') + ' […]' : t.detail;
+    if (t.steps && t.steps.length) d.s = t.steps.slice(0, 15).map((x) => [x.text.slice(0, 90), x.done ? 1 : 0]);
+    if (t.links && t.links.length) d.l = t.links.slice(0, 5).map((l) => [l.label.slice(0, 40), l.url.slice(0, 300)]);
+    return b64urlEncode(JSON.stringify(d));
+  }
+  function decodeMission(s) {
+    try {
+      const d = JSON.parse(b64urlDecode(s));
+      if (!d || typeof d !== 'object') return null;
+      return sanitizeTask({
+        id: typeof d.i === 'string' && SAFE_ID.test(d.i) && !['__proto__', 'constructor', 'prototype'].includes(d.i) ? d.i : 'lien', title: d.t, due: d.d, time: d.h, detail: d.x,
+        steps: Array.isArray(d.s) ? d.s.map((x) => ({ text: Array.isArray(x) ? x[0] : '', done: Array.isArray(x) && x[1] === 1 })) : [],
+        links: Array.isArray(d.l) ? d.l.map((x) => ({ label: Array.isArray(x) ? x[0] : '', url: Array.isArray(x) ? x[1] : '' })) : [],
+      });
+    } catch (e) { return null; }
+  }
+  // Texte du rappel dans le calendrier : court, puis le détail utile, puis le lien vers la fiche
+  function missionDesc(t, url) {
+    const parts = [];
+    const pr = stepProgress(t);
+    if (pr && pr.next) parts.push(`➡ Prochaine étape : ${pr.next.text}`);
+    if (t.waitingFor && t.waitingFor.who) parts.push(`⏳ En attente de ${t.waitingFor.who}`);
+    if (t.detail) parts.push(t.detail.length > 900 ? t.detail.slice(0, 900).replace(/\s+\S*$/, '') + ' […]' : t.detail);
+    if (pr) parts.push('Étapes :\n' + t.steps.map((x) => (x.done ? '☑ ' : '☐ ') + x.text).join('\n'));
+    if (t.links && t.links.length) parts.push('Liens :\n' + t.links.map((l) => `${l.label} : ${l.url}`).join('\n'));
+    if (url) parts.push(`Ouvrir la fiche : ${url}`);
+    return parts.join('\n\n');
+  }
+  // Ajoute la fiche (détail + lien) aux événements calendrier qui concernent une tâche
+  function withMission(events, tasks, base) {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return events.map((e) => {
+      const t = e.taskId && byId.get(e.taskId);
+      if (!t) return e;
+      const url = base ? `${base}#m=${encodeMission(t)}` : null;
+      const extra = missionDesc(t, url);
+      const rich = t.detail || (t.steps && t.steps.length) || (t.links && t.links.length);
+      return { ...e, desc: [extra, rich ? '' : e.desc].filter(Boolean).join('\n\n'), url: url || e.url };
+    });
+  }
+  // Rappel répété (chaque jour / chaque semaine) jusqu'à l'échéance, sans dupliquer la tâche
+  function reminderEvent(t, now) {
+    if (!t.reminderFreq || t.reminderFreq === 'once' || t.done) return null;
+    const [h, mi] = (t.reminderTime || '09:00').split(':').map(Number);
+    const first = startOfDay(now || new Date());
+    if (t.start && fromYmd(t.start) > first) first.setTime(fromYmd(t.start).getTime());
+    first.setHours(h, mi, 0, 0);
+    if ((now || new Date()) > first) first.setDate(first.getDate() + 1);
+    const until = t.due ? fromYmd(t.due) : null;
+    if (until && first > new Date(until.getTime() + 86399000)) return null;
+    let rrule = t.reminderFreq === 'week' ? 'FREQ=WEEKLY' : 'FREQ=DAILY';
+    rrule += until ? `;UNTIL=${icsDate(until)}T235959` : ';COUNT=30';
+    return { uid: t.id + '-rappel', taskId: t.id, title: '🔔 ' + t.title, desc: '', start: first, durationMin: 10, allDay: false, alarms: [0], rrule };
+  }
   const num = (v, min, max, def) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
   const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
   const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -815,8 +991,54 @@
     if (!id) return null;
     const out = Object.create(null);
     out.id = id;
-    out.title = str(t.title, 300);
+    // Titre court + détail (les longs titres écrits ailleurs sont découpés, rien n'est perdu)
+    let title = str(t.title, 60000);
+    let detail = str(t.detail, 20000).replace(/\r/g, '');
+    if (title.length > TITLE_MAX || /\n/.test(title)) {
+      const sp = splitTitle(title);
+      title = sp.title;
+      if (sp.rest) detail = (sp.rest + (detail ? '\n\n' + detail : '')).slice(0, 20000);
+    }
+    out.title = title.slice(0, 300);
     out.raw = str(t.raw, 1000);
+    if (detail.trim()) out.detail = detail.trim();
+    if (Array.isArray(t.steps)) {
+      const ids = new Set();
+      const steps = t.steps.slice(0, 40).map((x) => {
+        const o = typeof x === 'string' ? { text: x } : (x && typeof x === 'object' ? x : null);
+        if (!o) return null;
+        const text = str(o.text, 200).trim();
+        if (!text) return null;
+        let sid = typeof o.id === 'string' && SAFE_ID.test(o.id) && !ids.has(o.id) ? o.id : stepId();
+        while (ids.has(sid)) sid = stepId();
+        ids.add(sid);
+        return { id: sid, text, done: o.done === true };
+      }).filter(Boolean);
+      if (steps.length) out.steps = steps;
+    }
+    if (Array.isArray(t.links)) {
+      const links = t.links.slice(0, 20).map((x) => {
+        const o = typeof x === 'string' ? { url: x } : (x && typeof x === 'object' ? x : null);
+        if (!o) return null;
+        const url = str(o.url, 2000).trim();
+        if (!/^(https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|tel:\+?[0-9 .()-]+)$/i.test(url)) return null;
+        return { label: str(o.label, 80).trim() || url.replace(/^(https?:\/\/|mailto:|tel:)/i, '').replace(/^www\./, '').split(/[/?#]/)[0].slice(0, 60), url };
+      }).filter(Boolean);
+      if (links.length) out.links = links;
+    }
+    const person = str(t.person, 60).trim();
+    if (person) out.person = person;
+    const w = t.waitingFor;
+    if (w && (typeof w === 'string' || typeof w === 'object') && !Array.isArray(w)) {
+      const who = str(typeof w === 'string' ? w : w.who, 60).trim();
+      if (who) {
+        const D = /^\d{4}-\d{2}-\d{2}$/;
+        out.waitingFor = { who, since: typeof w.since === 'string' && D.test(w.since) ? w.since : null, followUp: typeof w.followUp === 'string' && D.test(w.followUp) ? w.followUp : null };
+      }
+    }
+    if (['day', 'week', 'once'].includes(t.reminderFreq)) out.reminderFreq = t.reminderFreq;
+    if (typeof t.reminderTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.reminderTime)) out.reminderTime = t.reminderTime;
+    if (t.pinned === true) out.pinned = true;
     out.createdAt = num(t.createdAt, 0, 9e15, 0);
     out.updatedAt = num(t.updatedAt, 0, 9e15, 0);
     out.done = t.done === true;
@@ -848,7 +1070,7 @@
       else if (r.freq === 'month') out.recur = { freq: 'month', md: Number.isInteger(r.md) && r.md >= 1 && r.md <= 31 ? r.md : null };
       else out.recur = null;
     } else out.recur = null;
-    if (!out.title && !out.deleted) out.title = out.raw.slice(0, 300) || 'Tâche';
+    if (!out.title && !out.deleted) out.title = splitTitle(out.raw).title.slice(0, 300) || 'Tâche';
     return Object.assign({}, out); // objet normal, sans prototype piégé
   }
   function sanitizeDomain(d, i) {
@@ -1002,7 +1224,7 @@
 
   const Core = {
     parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
-    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, missionTemplate, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, timeRange, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,

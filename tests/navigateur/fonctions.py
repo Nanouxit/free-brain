@@ -42,19 +42,19 @@ async def main():
         t=await T(); tt=[x for x in t if x['id']==tid]; ok('Reporter : Annuler (date et compteur restaurés)', tt and tt[0]['due']==before['due'] and tt[0].get('snoozes',0)==before.get('snoozes',0), (before.get('due'), tt and tt[0]['due'], tt and tt[0].get('snoozes')))
         # 3 Reporter depuis la fiche + récurrence modifiable
         await pg.click('.tab[data-view=list]')
-        await pg.locator('#allTasks .task', has_text='courses').click()
+        await pg.locator('#allTasks .task', has_text='courses').click(); await pg.click('[data-m=edit]')
         await pg.click('[data-snooze=weekend]'); await pg.wait_for_timeout(150)
         t=await T(); c=[x for x in t if 'courses' in x['title']][0]; ok('Reporter au week-end (fiche)', c['due']==await pg.evaluate("Core.snoozeDate('weekend', new Date())"), c['due'])
-        await pg.locator('#allTasks .task', has_text='courses').click()
+        await pg.locator('#allTasks .task', has_text='courses').click(); await pg.click('[data-m=edit]')
         await pg.select_option('#eRecur','week'); await pg.click('#eSave'); await pg.wait_for_timeout(150)
         t=await T(); c=[x for x in t if 'courses' in x['title']][0]; ok('Récurrence ajoutée', c.get('recur',{}) and c['recur']['freq']=='week', c.get('recur'))
         # 4 Récurrente cochée puis décochée : pas de doublon
         await pg.locator('#allTasks .task', has_text='Sport').locator('.check').click(); await pg.wait_for_timeout(150)
-        await pg.click('#doneBox summary'); await pg.locator('#doneTasks .task', has_text='Sport').locator('.check').click(); await pg.wait_for_timeout(150)
+        await pg.click('#doneBox summary'); await pg.locator('#doneTasks .task', has_text='Sport').first.locator('.check').click(); await pg.wait_for_timeout(150)
         t=await T(); sp=[x for x in t if x['title'].startswith('Sport') and not x.get('deleted') and not x['done']]
         ok('Récurrente rouverte : pas de doublon', len(sp)==1, len(sp))
         # 5 Apprentissage
-        await pg.locator('#allTasks .task', has_text='Karim').click()
+        await pg.locator('#allTasks .task', has_text='Karim').click(); await pg.click('[data-m=edit]')
         await pg.select_option('#eDomain','alternance'); await pg.click('#eSave'); await pg.wait_for_timeout(150)
         ok('Propose d\'apprendre « karim »', 'karim' in await pg.inner_text('#toast'), await pg.inner_text('#toast'))
         await pg.click('.toast-undo'); await pg.wait_for_timeout(150)
@@ -80,7 +80,7 @@ async def main():
         ok('Raccourci / = recherche', await pg.evaluate("document.activeElement.id")=='search')
         # 9 Tâche au clavier
         await pg.click('.tab[data-view=list]'); await pg.focus('#allTasks .task'); await pg.keyboard.press('Enter'); await pg.wait_for_timeout(100)
-        ok('Entrée ouvre la tâche', not await pg.locator('#editSheet').is_hidden()); await pg.keyboard.press('Escape')
+        ok('Entrée ouvre la fiche de la tâche', not await pg.locator('#missionSheet').is_hidden()); await pg.keyboard.press('Escape')
         # 10 Briefing (sans synthèse vocale en headless -> texte)
         await pg.click('.tab[data-view=now]'); await pg.click('#briefBtn'); await pg.wait_for_timeout(200)
         ok('Briefing produit un texte', len(await pg.evaluate("Core.briefingText(JSON.parse(localStorage.getItem('cerveau-libre.v1')).tasks, null, new Date())"))>20)

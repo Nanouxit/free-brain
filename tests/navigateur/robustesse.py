@@ -27,7 +27,7 @@ async def run(browser_type, name):
     t=await tasks(); sp=[x for x in t if x['title'].startswith('Sport') and not x.get('deleted')]
     ok(f'{name}: Annuler restaure', len(sp)==1 and not sp[0]['done'], [(x['due'],x['done']) for x in sp])
     # 4. supprimer puis annuler
-    await pg.locator('#allTasks .task', has_text='pain').click(); await pg.click('#eDelete'); await pg.wait_for_timeout(150)
+    await pg.locator('#allTasks .task', has_text='pain').click(); await pg.click('[data-m=edit]'); await pg.click('#eDelete'); await pg.wait_for_timeout(150)
     await pg.click('.toast-undo'); await pg.wait_for_timeout(150)
     t=await tasks(); ok(f'{name}: suppression annulée', any('pain' in x['title'] and not x.get('deleted') for x in t))
     # 5. brouillon conservé si l'app est fermée en pleine saisie

@@ -100,6 +100,11 @@
     pills.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
     const pl = P.placeOf(t, state.profile);
     if (pl) pills.push(`<span class="pill place${pl.unknown ? ' unknown' : ''}" title="${pl.unknown ? 'Lieu inconnu : trajet non compté' : 'Lieu'}">📍 ${esc(pl.label)}</span>`);
+    const pr = C.stepProgress(t);
+    if (t.pinned) pills.unshift('<span class="pill pin" title="Épinglée : passe devant">📌 épinglée</span>');
+    if (t.waitingFor) pills.unshift(`<span class="pill wait" title="En attente de quelqu'un">⏳ ${C.isWaiting(t, n) ? esc(t.waitingFor.who) : 'relancer ' + esc(t.waitingFor.who)}</span>`);
+    if (pr) pills.push(`<span class="pill steps" title="Étapes faites">☑ ${pr.done}/${pr.total}</span>`);
+    if (t.detail || (t.links && t.links.length)) pills.push('<span class="pill" title="Fiche détaillée">📝 fiche</span>');
     if (t.delegate) pills.push('<span class="pill">à déléguer</span>');
     if (t.recur) pills.push(`<span class="pill" title="Tâche récurrente">↻ ${t.recur.freq === 'day' ? 'chaque jour' : t.recur.freq === 'week' ? 'chaque semaine' : 'chaque mois'}</span>`);
     if (t.source === 'ia') pills.push('<span class="pill" title="Trié par l\'IA Gemini">✨ IA</span>');
@@ -138,7 +143,9 @@
       card.className = 'next-card';
       card.style.borderLeftColor = Q.color;
       card.innerHTML = `${dueChip(t, true)}<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
-        <div class="title" data-edit="${esc(t.id)}" title="Modifier">${esc(t.title)}${esc(partial)}</div>
+        <div class="title" data-edit="${esc(t.id)}" title="Ouvrir la fiche">${esc(t.title)}${esc(partial)}</div>
+        ${(() => { const pr = C.stepProgress(t); return pr && pr.next ? `<div class="next-step"><span>➡ <b>Étape ${pr.done + 1}/${pr.total} :</b> ${esc(pr.next.text)}</span><button class="btn ghost" data-step-next="${esc(t.id)}" title="Cocher cette étape">✓ Étape faite</button></div>` : ''; })()}
+        ${t.waitingFor && !C.isWaiting(t, n) ? `<div class="next-step"><span>⏳ <b>Relance ${esc(t.waitingFor.who)}</b> : pas de nouvelles depuis le ${esc(C.fmtDay(t.waitingFor.since || C.ymd(new Date(t.createdAt || Date.now())), false))}</span></div>` : ''}
         <div class="why">${best.routeWhy ? `<b>${esc(best.routeWhy)}</b> · ` : ''}${esc(C.explain(t, state.profile, n))}</div>
         <div class="actions grid-actions">
           <button class="btn primary" data-focus="${esc(t.id)}" title="Raccourci : F">▶ Focus</button>
@@ -227,7 +234,7 @@
     renderStats();
     const n = now();
     const q = C.norm($('#search').value);
-    const match = (t) => !q || C.norm(t.title).includes(q);
+    const match = (t) => !q || C.searchText(t).includes(q);
     const groups = C.agendaGroups(active().filter(match), state.profile, n);
     $('#allTasks').innerHTML = groups.length
       ? groups.map((g) => `<li class="group-h g-${esc(g.key)}"><span>${esc(g.label)}</span><small>${g.items.length}</small></li>${g.items.map((t) => taskHTML(t)).join('')}`).join('')
@@ -324,7 +331,7 @@
     if (t.done && t.recur && !t.spawnedNext) {
       // Tâche récurrente : la prochaine occurrence est créée automatiquement
       const stamp = Date.now();
-      spawned = Object.assign(snapshot(t), { id: C.uid(), done: false, doneAt: null, createdAt: stamp, updatedAt: stamp, due: C.nextOccurrence(t.recur, t.due, now()), manualQuadrant: null, spawnedNext: false, spawnedId: null });
+      spawned = Object.assign(snapshot(t), { steps: t.steps ? t.steps.map((x) => ({ ...x, done: false })) : undefined, pinned: undefined, id: C.uid(), done: false, doneAt: null, createdAt: stamp, updatedAt: stamp, due: C.nextOccurrence(t.recur, t.due, now()), manualQuadrant: null, spawnedNext: false, spawnedId: null });
       t.spawnedNext = true; t.spawnedId = spawned.id;
       state.tasks.push(spawned);
     } else if (!t.done && t.spawnedId) {
@@ -414,7 +421,7 @@
   function deleteTask(id) {
     const t = byId(id); if (!t) return;
     const before = snapshot(t);
-    t.deleted = true; t.title = ''; t.raw = ''; touch(t); // "pierre tombale" pour la synchro
+    t.deleted = true; t.title = ''; t.raw = ''; ['detail', 'steps', 'links', 'person', 'waitingFor', 'place', 'pinned'].forEach((k) => delete t[k]); touch(t); // "pierre tombale" pour la synchro
     save(); closeSheets(); render();
     toast('Supprimée', () => { restore(t, before); touch(t); save(); render(); });
   }
@@ -436,7 +443,8 @@
   function openFocus() {
     const f = local.focus; const t = f && byId(f.taskId);
     if (!t) { local.focus = null; saveLocal(); return; }
-    $('#focusTask').textContent = t.title;
+    const fpr = C.stepProgress(t);
+    $('#focusTask').textContent = t.title + (fpr && fpr.next ? ` — étape ${fpr.done + 1}/${fpr.total} : ${fpr.next.text}` : '');
     $('#focus').hidden = false;
     $$('[data-flen]').forEach((b) => b.classList.toggle('on', +b.dataset.flen === f.len));
     clearInterval(focusTick); focusTick = setInterval(updateFocus, 1000); updateFocus();
@@ -575,7 +583,9 @@
   function stopMic() { if (rec) { try { rec.stop(); } catch (e) { /* déjà arrêté */ } rec = null; } }
 
   // ---------- Calendrier (.ics) : rappels natifs iPhone / Outlook / Google ----------
+  const linkBase = () => (location.protocol === 'https:' || location.hostname === 'localhost' ? location.origin + location.pathname.replace(/index\.html$/, '') : null);
   function downloadICS(events, name) {
+    events = C.withMission(events, state.tasks, linkBase());
     const blob = new Blob([C.buildICS(events)], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -740,6 +750,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $$('[data-energy]').forEach((b) => b.addEventListener('click', () => { local.energy = b.dataset.energy; saveLocal(); renderNow(); }));
     $('#planToCal').addEventListener('click', planToCalendar);
     bindPlanner();
+    bindMission();
     $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
@@ -758,7 +769,9 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (tri) { triage(tri.dataset.id, tri.dataset.tri); return; }
       if (e.target.closest('#unskip')) { skipped.clear(); renderNow(); return; }
       const ed = e.target.closest('[data-edit]');
-      if (ed) { openEdit(ed.dataset.edit); return; }
+      if (ed) { openMission(ed.dataset.edit); return; }
+      const sn1 = e.target.closest('[data-step-next]');
+      if (sn1) { const t = byId(sn1.dataset.stepNext); const pr = t && C.stepProgress(t); if (pr && pr.next) toggleStep(t.id, pr.next.id); return; }
       const fo = e.target.closest('[data-focus]');
       if (fo) { startFocus(fo.dataset.focus); return; }
       const sn = e.target.closest('[data-snooze-next]');
@@ -770,7 +783,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (e.target.closest('[data-go-agenda]')) { show('list'); return; }
       if (e.target.closest('[data-banner-later]')) { local.bannerSnooze = Date.now() + 3 * 86400000; saveLocal(); renderBackupBanner(); return; }
       const li = e.target.closest('.task[data-id]');
-      if (li && !e.target.closest('.sheet')) openEdit(li.dataset.id);
+      if (li && !e.target.closest('.sheet')) openMission(li.dataset.id);
     });
 
     // Glisser-déposer dans la matrice (ordinateur)
@@ -789,7 +802,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     document.addEventListener('keydown', (e) => {
       const li = e.target.closest && e.target.closest('.task[data-id]');
       if (li && e.target === li) {
-        if (e.key === 'Enter') { e.preventDefault(); openEdit(li.dataset.id); }
+        if (e.key === 'Enter') { e.preventDefault(); openMission(li.dataset.id); }
         else if (e.key === ' ') { e.preventDefault(); toggleDone(li.dataset.id); }
       }
     });
@@ -841,7 +854,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const done = state.tasks.filter((t) => t.done && !t.deleted);
       if (!done.length || !confirm(`Effacer définitivement ${done.length} tâche${done.length > 1 ? 's' : ''} faite${done.length > 1 ? 's' : ''} ? (le bilan de la semaine les oubliera aussi)`)) return;
       const before = done.map(snapshot);
-      done.forEach((t) => { t.deleted = true; t.title = ''; t.raw = ''; touch(t); });
+      done.forEach((t) => { t.deleted = true; t.title = ''; t.raw = ''; ['detail', 'steps', 'links', 'person', 'waitingFor', 'place'].forEach((k) => delete t[k]); touch(t); });
       save(); renderList();
       toast('Tâches faites effacées', () => { before.forEach((b) => { const t = byId(b.id); if (t) { restore(t, b); touch(t); } }); save(); renderList(); });
     });
@@ -1198,6 +1211,212 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     });
   }
 
+  // ---------- Fiche mission : le détail derrière le titre court ----------
+  let missionId = null, missionStatic = null, editingDetail = false;
+  // Mise en forme légère et sûre : titres #, listes -, 1., cases [ ], **gras**, `code`, liens
+  function md(text) {
+    const inline = (raw) => esc(raw)
+      .replace(/\[([^\]\n]{1,80})\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m0, l, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${l}</a>`)
+      .replace(/(^|[\s(])((?:https?:\/\/)[^\s<]+[^\s<.,;:!?)'])/g, (m0, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener noreferrer">${u.length > 48 ? u.slice(0, 45) + '…' : u}</a>`)
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    const out = []; let list = null;
+    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    for (const line of String(text).split('\n')) {
+      const l = line.replace(/\s+$/, '');
+      let m;
+      if (!l.trim()) { close(); continue; }
+      if ((m = l.match(/^\s*#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); continue; }
+      if ((m = l.match(/^\s*[-*•]\s+\[([ xX])\]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li class="todo">${m[1] === ' ' ? '☐' : '☑'} ${inline(m[2])}</li>`); continue; }
+      if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+      if ((m = l.match(/^\s*\d{1,3}[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+      close(); out.push(`<p>${inline(l)}</p>`);
+    }
+    close();
+    return out.join('');
+  }
+  function linkIcon(u) {
+    if (/^mailto:/i.test(u)) return '✉️';
+    if (/^tel:/i.test(u)) return '📞';
+    if (/docs\.google|drive\.google|onedrive|sharepoint|dropbox|icloud\.com/i.test(u)) return '📁';
+    if (/youtube|youtu\.be/i.test(u)) return '▶️';
+    if (/moodle|cnam|univ|ecole|ent\.|lecnam/i.test(u)) return '🎓';
+    return '🔗';
+  }
+  function openMission(id) {
+    const t = byId(id); if (!t || t.deleted) return;
+    missionId = id; missionStatic = null; editingDetail = false;
+    closeSheets(); openSheet('#missionSheet'); renderMission();
+    $('#missionSheet .sheet').scrollTop = 0;
+  }
+  function openMissionStatic(t) {
+    missionId = null; missionStatic = t; editingDetail = false;
+    closeSheets(); openSheet('#missionSheet'); renderMission();
+  }
+  function renderMission() {
+    const live = missionId ? byId(missionId) : null;
+    const t = live || missionStatic;
+    if (!t) { closeSheets(); return; }
+    const n = now();
+    const ro = !live;
+    const pr = C.stepProgress(t);
+    const parts = [];
+    $('#mEyebrow').innerHTML = `Fiche mission ${t.due ? dueChip(t) : ''}`;
+    parts.push(`<h2 class="m-title" id="mTitle">${esc(t.title)}</h2>`);
+    if (ro) parts.push('<div class="m-note">📎 Fiche ouverte depuis un rappel. Pour cocher les étapes, ouvre Cerveau Libre depuis ton écran d\'accueil : la fiche à jour y est.</div>');
+    else {
+      const meta = [];
+      const dom = C.getDomain(t, state.profile);
+      meta.push(`<span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>`);
+      if (t.time) meta.push(`<span class="pill">🕑 ${esc(t.time.replace(':', 'h'))}</span>`);
+      meta.push(`<span class="pill">${esc(C.fmtDur(t.durationMin))}</span>`);
+      const pl = P.placeOf(t, state.profile);
+      if (pl) meta.push(`<span class="pill">📍 ${esc(pl.label)}</span>`);
+      if (t.person) meta.push(`<span class="pill">👤 ${esc(t.person)}</span>`);
+      parts.push(`<div class="m-meta">${meta.join('')}</div>`);
+      if (!C.isPeriod(t) && !t.done) parts.push(`<div class="m-why">${esc(C.QUADRANTS[C.quadrant(t, state.profile, n)].name)} · ${esc(C.explain(t, state.profile, n))}</div>`);
+      if (t.pinned) parts.push('<div class="m-banner pin">📌 Épinglée : elle passe devant tout le reste jusqu\'à ce qu\'elle soit faite.</div>');
+      if (t.waitingFor) {
+        const f = C.followUpDate(t);
+        const waiting = C.isWaiting(t, n);
+        parts.push(`<div class="m-banner wait">⏳ En attente de <b>${esc(t.waitingFor.who)}</b>${t.waitingFor.since ? ` depuis le ${esc(C.fmtDay(t.waitingFor.since))}` : ''}. ${waiting ? `Relance prévue le ${esc(C.fmtDay(f))} : d'ici là, elle sort de ta liste d'actions.` : '<b>C\'est le moment de relancer.</b>'}
+          <div class="row tight"><button class="btn ghost" data-m="wait-done">C'est reçu, je reprends</button><button class="btn ghost" data-m="wait-relance">J'ai relancé (+3 j)</button></div></div>`);
+      }
+    }
+    // Étapes
+    if (pr || !ro) {
+      const tplN = !pr && !ro ? C.missionTemplate(t.title + ' ' + (t.raw || '')).length : 0;
+      parts.push(`<section class="m-sec"><h3>Étapes ${pr ? `<span class="muted">${pr.done}/${pr.total}</span>` : ''}</h3>
+        ${pr ? `<div class="m-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${pr.total}" aria-valuenow="${pr.done}"><i style="width:${Math.round(pr.done / pr.total * 100)}%"></i></div>` : ''}
+        ${pr ? `<ul class="m-steps">${t.steps.map((x) => `<li class="${x.done ? 'done' : ''}${pr.next && pr.next.id === x.id ? ' next' : ''}">${ro ? `<span class="m-box">${x.done ? '☑' : '☐'}</span>` : `<button class="m-box" data-step="${esc(x.id)}" aria-label="${x.done ? 'Décocher' : 'Cocher'} : ${esc(x.text)}">${x.done ? '✓' : ''}</button>`}<span class="m-step-t">${esc(x.text)}</span>${ro ? '' : `<button class="icon-btn small" data-step-del="${esc(x.id)}" aria-label="Retirer cette étape">✕</button>`}</li>`).join('')}</ul>` : ''}
+        ${ro ? '' : `<div class="m-add"><input id="mStepNew" maxlength="200" placeholder="+ Ajouter une étape (Entrée)" aria-label="Nouvelle étape">${tplN ? `<button class="btn ghost" data-m="suggest">✨ Proposer ${tplN} étapes</button>` : ''}</div>`}
+      </section>`);
+    }
+    // Détail
+    if (t.detail || !ro) {
+      const long = t.detail && t.detail.split('\n').length > 22;
+      parts.push(`<section class="m-sec"><h3>Détail ${ro ? '' : `<button class="btn ghost small" data-m="detail-edit">${editingDetail ? 'Fermer' : t.detail ? '✏️ Modifier' : '✏️ Écrire'}</button>`}</h3>
+        ${editingDetail ? `<textarea id="mDetail" rows="10" maxlength="20000" placeholder="Contexte, consignes, ce qui est attendu, qui contacter… (# titre, - liste, **gras**, liens)">${esc(t.detail || '')}</textarea><div class="row tight"><button class="btn primary" data-m="detail-save">Enregistrer</button></div>`
+          : t.detail ? `<div class="m-detail md${long ? ' clamp' : ''}">${md(t.detail)}</div>${long ? '<button class="btn ghost small" data-m="unclamp">Voir tout</button>' : ''}` : '<p class="muted small">Rien pour l\'instant. Le titre reste court ; tout le reste vit ici.</p>'}
+      </section>`);
+    }
+    // Liens
+    if ((t.links && t.links.length) || !ro) {
+      parts.push(`<section class="m-sec"><h3>Liens et fichiers</h3>
+        ${t.links && t.links.length ? `<ul class="m-links">${t.links.map((l, i) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${linkIcon(l.url)} ${esc(l.label)}</a>${ro ? '' : `<button class="icon-btn small" data-link-del="${i}" aria-label="Retirer ce lien">✕</button>`}</li>`).join('')}</ul>` : ''}
+        ${ro ? '' : '<div class="m-add"><input id="mLinkUrl" type="url" inputmode="url" maxlength="2000" placeholder="Coller un lien (Drive, mail, site de l\'école…)" aria-label="Adresse du lien"><input id="mLinkLabel" maxlength="80" placeholder="Nom (facultatif)" aria-label="Nom du lien"><button class="btn ghost" data-m="link-add">Ajouter</button></div>'}
+      </section>`);
+    }
+    if (!ro) {
+      const f = t.reminderFreq || 'once';
+      parts.push(`<section class="m-sec"><h3>Me le rappeler</h3>
+        <div class="row tight" role="group" aria-label="Fréquence du rappel">
+          ${[['once', 'Une fois'], ['day', 'Chaque jour'], ['week', 'Chaque semaine']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-freq="${k}">${l}</button>`).join('')}
+          ${f !== 'once' ? `<label class="inline small">à <input type="time" id="mRemTime" value="${esc(t.reminderTime || '09:00')}"></label>` : ''}
+        </div>
+        <p class="muted small">${f === 'once' ? 'Un rappel le jour de l\'échéance.' : `Un rappel court ${f === 'day' ? 'chaque jour' : 'chaque semaine'}${t.due ? ` jusqu'au ${esc(C.fmtDay(t.due))}` : ' (30 fois)'}, avec la prochaine étape et un lien vers cette fiche.`}</p>
+        <button class="btn" data-m="ics">📅 Mettre les rappels dans mon calendrier</button>
+      </section>`);
+      parts.push(`<div class="m-actions">
+        ${t.done ? `<button class="btn" data-m="reopen">Rouvrir</button>` : `<button class="btn primary" data-m="focus">▶ Focus</button><button class="btn ok" data-m="done">C'est fait ✓</button>`}
+        <button class="btn ghost" data-m="pin">${t.pinned ? 'Désépingler' : '📌 Épingler'}</button>
+        ${t.waitingFor ? '' : '<button class="btn ghost" data-m="wait">⏳ J\'attends quelqu\'un</button>'}
+        <button class="btn ghost" data-m="edit">✏️ Date, durée, domaine…</button>
+      </div>`);
+    } else if (t.links && t.links.length === 0 && !t.detail && !pr) parts.push('<p class="muted">Pas d\'autre détail pour cette mission.</p>');
+    $('#mBody').innerHTML = parts.join('');
+  }
+  function mTask() { return missionId ? byId(missionId) : null; }
+  function mSave(t) { touch(t); save(); renderMission(); render(); }
+  function toggleStep(id, sid) {
+    const t = byId(id); if (!t || !t.steps) return;
+    const st = t.steps.find((x) => x.id === sid); if (!st) return;
+    st.done = !st.done; touch(t); save();
+    if (missionId === id) renderMission();
+    render();
+    const pr = C.stepProgress(t);
+    if (st.done && pr.done === pr.total && !t.done) toast('Toutes les étapes sont faites. Mission terminée ?', () => toggleDone(id), "C'est fait ✓");
+    else if (st.done && pr.next) toast(`✓ Étape faite. Suivante : ${pr.next.text}`);
+  }
+  function addStep() {
+    const t = mTask(); const inp = $('#mStepNew'); if (!t || !inp) return;
+    const v = inp.value.trim(); if (!v) return;
+    t.steps = (t.steps || []).concat(C.makeSteps([v.slice(0, 200)])).slice(0, 40);
+    mSave(t);
+    const again = $('#mStepNew'); if (again) again.focus();
+  }
+  function bindMission() {
+    $('#mBody').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      if (e.target.id === 'mStepNew') { e.preventDefault(); addStep(); }
+      if (e.target.id === 'mLinkUrl' || e.target.id === 'mLinkLabel') { e.preventDefault(); $('[data-m="link-add"]').click(); }
+    });
+    $('#mBody').addEventListener('change', (e) => {
+      if (e.target.id === 'mRemTime') { const t = mTask(); if (t && e.target.value) { t.reminderTime = e.target.value; mSave(t); } }
+    });
+    $('#mBody').addEventListener('click', (e) => {
+      const t = mTask();
+      const st = e.target.closest('[data-step]');
+      if (st && t) { toggleStep(t.id, st.dataset.step); return; }
+      const sd = e.target.closest('[data-step-del]');
+      if (sd && t) { const before = snapshot(t); t.steps = t.steps.filter((x) => x.id !== sd.dataset.stepDel); if (!t.steps.length) delete t.steps; mSave(t); toast('Étape retirée', () => { restore(t, before); mSave(t); }); return; }
+      const ld = e.target.closest('[data-link-del]');
+      if (ld && t) { const before = snapshot(t); t.links.splice(+ld.dataset.linkDel, 1); if (!t.links.length) delete t.links; mSave(t); toast('Lien retiré', () => { restore(t, before); mSave(t); }); return; }
+      const fq = e.target.closest('[data-freq]');
+      if (fq && t) { if (fq.dataset.freq === 'once') delete t.reminderFreq; else t.reminderFreq = fq.dataset.freq; mSave(t); return; }
+      const b = e.target.closest('[data-m]');
+      if (!b) return;
+      const act = b.dataset.m;
+      if (act === 'unclamp') { const d = $('#mBody .m-detail'); if (d) d.classList.remove('clamp'); b.remove(); return; }
+      if (!t) return;
+      if (act === 'suggest') { t.steps = C.makeSteps(C.missionTemplate(t.title + ' ' + (t.raw || ''))); mSave(t); toast('Étapes proposées : retire ou ajoute ce que tu veux'); }
+      else if (act === 'detail-edit') { editingDetail = !editingDetail; renderMission(); if (editingDetail) $('#mDetail').focus(); }
+      else if (act === 'detail-save') { const v = $('#mDetail').value.replace(/\r/g, '').trim().slice(0, 20000); if (v) t.detail = v; else delete t.detail; editingDetail = false; mSave(t); toast('Détail enregistré'); }
+      else if (act === 'link-add') {
+        const clean = C.sanitizeTask({ id: 'x', title: 'x', links: [{ url: $('#mLinkUrl').value.trim(), label: $('#mLinkLabel').value.trim() }] });
+        if (!clean.links) { toast('Lien non valide : il doit commencer par https://, mailto: ou tel:'); return; }
+        t.links = (t.links || []).concat(clean.links).slice(0, 20); mSave(t);
+      }
+      else if (act === 'ics') {
+        if (!t.due && (t.reminderFreq || 'once') === 'once') { toast("Choisis d'abord une échéance (✏️ Date…), ou un rappel chaque jour"); return; }
+        const evs = [];
+        if (C.isPeriod(t)) evs.push(...C.periodToEvents(t));
+        else if (t.due) evs.push(C.taskToEvent(t, state.profile, now()));
+        const rem = C.reminderEvent(t, now()); if (rem) evs.push(rem);
+        downloadICS(evs, 'rappel.ics');
+        toast('Ouvre le fichier : chaque rappel contient la fiche et un lien pour y revenir');
+      }
+      else if (act === 'focus') { closeSheets(); startFocus(t.id); }
+      else if (act === 'done' || act === 'reopen') { closeSheets(); toggleDone(t.id); }
+      else if (act === 'pin') {
+        const was = t.pinned;
+        state.tasks.forEach((x) => { if (x.pinned && x.id !== t.id) { delete x.pinned; touch(x); } }); // une seule épinglée à la fois
+        if (was) delete t.pinned; else t.pinned = true;
+        mSave(t); toast(was ? 'Désépinglée' : 'Épinglée : elle devient ta prochaine action');
+      }
+      else if (act === 'wait') {
+        const who = (prompt('En attente de qui ? (ex. Karim, la CAF, le prof)') || '').trim().slice(0, 60);
+        if (!who) return;
+        t.waitingFor = { who, since: C.ymd(now()), followUp: C.ymd(C.addDays(now(), 3)) };
+        mSave(t); toast(`En attente de ${who} : elle revient dans ta liste le ${C.fmtDay(t.waitingFor.followUp)} pour relancer`);
+      }
+      else if (act === 'wait-done') { delete t.waitingFor; mSave(t); toast('Reprise : elle revient dans ta liste'); }
+      else if (act === 'wait-relance') { t.waitingFor = { ...t.waitingFor, since: C.ymd(now()), followUp: C.ymd(C.addDays(now(), 3)) }; mSave(t); toast(`Relancé. Prochaine relance le ${C.fmtDay(t.waitingFor.followUp)}`); }
+      else if (act === 'edit') { closeSheets(); openEdit(t.id); }
+    });
+    window.addEventListener('hashchange', openFromLink);
+  }
+  // Lien d'un rappel : #m=<fiche>. Si la tâche est sur cet appareil, on ouvre la fiche vivante ; sinon la copie du lien.
+  function openFromLink() {
+    const m = location.hash.match(/^#m=([A-Za-z0-9_-]{4,12000})$/);
+    if (!m) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* rien */ }
+    const d = C.decodeMission(m[1]);
+    if (!d) { toast('Ce lien de fiche est abîmé'); return; }
+    const live = byId(d.id);
+    if (live && !live.deleted) openMission(live.id); else openMissionStatic(d);
+  }
+
   // ---------- Démarrage ----------
   archivePeriods();
   bind();
@@ -1208,4 +1427,5 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // Raccourci "?ajout" (ex. raccourci iOS ou épinglage) : ouvre directement la saisie
   if (/[?&]ajout\b/.test(location.search)) $('#fab').click();
+  openFromLink();
 })();

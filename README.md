@@ -15,6 +15,7 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 - **Échéances au premier plan** : chaque tâche affiche un compte à rebours coloré (En retard, Aujourd'hui, Demain, J-3…). Le bandeau « Prochaines échéances » et l'onglet **Agenda** (En retard, En cours, Aujourd'hui, Demain, Dans les 7 jours…) montrent tout d'un coup d'œil.
 - **Périodes « du… au… »** : « Ma mère part le 26 décembre et revient le 2 janvier » ou « Stage du 5 au 9 janvier » deviennent une période avec son début, sa fin et son statut (Dans 3 j, En cours, Terminé). Une période n'encombre pas ta liste de tâches et s'archive toute seule une fois finie.
 - **« À partir du… »** : une tâche qui ne peut pas commencer avant une date reste cachée jusque-là.
+- **Fiche mission derrière chaque tâche** : le titre reste court (c'est lui qui s'affiche dans les rappels) ; un clic ouvre la fiche avec le détail mis en forme, les étapes à cocher, les liens et fichiers. Pour un diaporama, un dossier, des révisions ou une candidature, l'appli propose seule les étapes. Les rappels du calendrier contiennent la prochaine étape, le détail et un lien « Ouvrir la fiche ».
 - **🧭 Organiser ma journée** : un bouton enchaîne tes rendez-vous, tes trajets et tes tâches dans un ordre logique. L'app calcule **quand partir** (« Pars à 13h00 → Paris »), te prévient si c'est serré ou impossible, case les courses **en chemin**, garde les appels pour **les trajets en transports** et découpe les grosses tâches dans les créneaux libres. **« Autres idées »** propose d'autres façons d'organiser la même journée (Priorités d'abord, Moins de trajets, Un maximum de choses, Journée tranquille). Rien d'urgent n'est oublié : ce qui ne rentre pas est signalé.
 - **Une seule prochaine action**, avec la raison du choix, adaptée au temps disponible et à l'énergie (réglée automatiquement selon l'heure).
 - **Plan du jour** : 6 tâches au maximum, qui tiennent dans le temps restant, la plus dure en premier (méthode Ivy Lee + *Eat the frog*). Il peut être envoyé dans le calendrier, et chaque créneau sonne à l'heure.
@@ -27,7 +28,7 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 
 - **Application web installable (PWA)** en HTML, CSS et JavaScript, **sans aucune dépendance ni serveur**. Elle est hébergée gratuitement sur GitHub Pages et les données restent sur l'appareil.
 - **Moteur de tri en français** (`core.js`) : il comprend les dates, les heures, les durées, les répétitions et les domaines, et il est déterministe, donc il marche sans IA.
-- **Qualité et sécurité** : près de 270 tests automatiques relancés par GitHub à chaque modification, des scénarios testés dans un vrai navigateur, un pentest (fichiers piégés, injections, textes géants) et une politique de sécurité du contenu (CSP).
+- **Qualité et sécurité** : plus de 300 tests automatiques relancés par GitHub à chaque modification, des scénarios testés dans un vrai navigateur, un pentest (fichiers piégés, injections, textes géants) et une politique de sécurité du contenu (CSP).
 - **Conception** : Naël Younes (besoin, règles de tri, tests d'usage). Le code a été développé avec l'assistance de Claude (IA d'Anthropic), en itérations testées.
 
 ---
@@ -43,6 +44,8 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 - **Périodes :** « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier », « vacances du 20/12 au 03/01 », « salon entre le 12 et le 14 mars », « absent de lundi à mercredi ». Mots compris : part/revient, du… au…, entre le… et le…, de… à…
 - **Pas avant une date :** « à partir du 8 », « dès lundi ». La tâche n'apparaît qu'à ce moment-là.
 - **Gros travail :** une tâche longue (« rédiger le mémoire 6h ») devient urgente plus tôt, pour te laisser le temps de la préparer.
+- **Détail :** « Faire le diaporama pour vendredi : 10 slides sur Zara, l'envoyer à Mme Durand ». Le titre reste « Faire le diaporama », le reste va dans la fiche.
+- **En attente de quelqu'un :** « en attente de Karim pour le devis, relancer jeudi ». La tâche sort de ta liste d'actions jusqu'au jour de la relance.
 - **Lieux :** « rdv à Massy à 14h », « réunion à la Défense », « train à Massy TGV à 17h50 », « cours au cnam de 9h à 12h », « je finis l'école à 17h ». Les 1 270 communes d'Île-de-France et les grandes gares sont reconnues hors ligne ; ta maison, ton école et ton travail se règlent dans Réglages → Mes lieux.
 - **Créneaux :** « de 9h à 17h », « entre 10h et 11h », « 18h-19h30 ».
 - **Récurrent :** tous les jours, tous les lundis, chaque semaine, le 5 de chaque mois. Quand tu la coches, la suivante se crée toute seule.
@@ -118,6 +121,7 @@ Les temps de trajet sont des **estimations hors ligne** (distance et vitesse moy
 
 - **Notifications :** l'app n'envoie pas elle-même de notifications push. Il faudrait un serveur payant ou à maintenir. Les rappels passent donc par ton calendrier : le bouton « Mettre dans mon calendrier » pour le plan du jour, ou « Rappel calendrier » sur une tâche. Sur iPhone, si le fichier ne s'ouvre pas depuis l'app installée, ouvre la même adresse dans Safari et refais l'opération.
 - **Le tri par règles n'est pas magique.** Il se base sur des mots-clés et des dates. Une phrase sans indice (« truc pour Karim ») finira dans « Autre ». Enrichis tes mots-clés au fil du temps : c'est ce qui rend le tri vraiment automatique.
+- **Lien d'un rappel sur iPhone :** il s'ouvre dans Safari, pas dans l'appli installée (Apple ne le permet pas aux applis web). La fiche s'affiche quand même, car elle voyage dans le lien ; pour cocher les étapes, ouvre l'appli depuis l'écran d'accueil.
 - **Trajets estimés, pas en temps réel :** pas de grève, de bouchon ni d'horaire de train dans le calcul (il faudrait une API payante ou un serveur). L'app reste volontairement prudente et te donne le lien Itinéraire pour vérifier. Seule l'Île-de-France est connue hors ligne.
 - **Sauvegarde :** sans synchronisation, tes tâches ne vivent que dans le navigateur. Fais de temps en temps Réglages › *Exporter (.json)*.
 
@@ -125,6 +129,7 @@ Les temps de trajet sont des **estimations hors ligne** (distance et vitesse moy
 Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dans `sw.js` (par exemple `cl-v2`) pour que les appareils récupèrent la nouvelle version.
 
 ## Fichiers du projet
+- `docs/format-taches.md` : le format d'une tâche, pour écrire directement dans le fichier de synchronisation (assistant, script…)
 - `index.html`, `styles.css` : l'interface
 - `core.js` : le moteur de tri (dates en français, urgence, importance, quadrants, plan du jour, export calendrier)
 - `planner.js` : le planificateur « Organiser ma journée » (lieux, temps de trajet estimés, ordre logique, alternatives)

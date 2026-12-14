@@ -123,10 +123,10 @@ async def main():
         first = pg.locator('#allTasks .task:not(.period)').first
         tid = await first.get_attribute('data-id')
         sel = f'#allTasks .task[data-id="{tid}"]'
-        await pg.click(sel)
+        await pg.click(sel); await pg.click('[data-m=edit]')
         await pg.fill('#ePlace', 'Évry'); await pg.click('#eSave'); await pg.wait_for_timeout(200)
         check('Lieu saisi à la main affiché', '📍 Évry' in await pg.inner_text(sel))
-        await pg.click(sel)
+        await pg.click(sel); await pg.click('[data-m=edit]')
         await pg.fill('#ePlace', 'Tombouctou'); await pg.click('#eSave'); await pg.wait_for_timeout(200)
         check('Lieu inconnu : avertissement clair', 'inconnu' in await pg.inner_text('#toast'))
 
