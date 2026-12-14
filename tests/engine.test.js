@@ -372,5 +372,25 @@ check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache',
   check('URL non https refusée dans le fichier', /URL:/.test(C.buildICS([{ ...evs[0], url: 'javascript:alert(1)' }])), false);
 }
 
+// 25. Mes modèles d'étapes (session 7)
+{
+  const N = new Date(2026, 11, 14, 21, 0);
+  check('modèle : note de synthèse reconnue avant « dossier »', [C.findTemplate('Note de synthèse Jacquet pour le 18').id, C.analyze('Note de synthèse Jacquet pour le 18', null, N).steps.length], ['note-synthese', 7]);
+  check('modèle : oral de groupe (diaporama + conducteur)', C.findTemplate('Oral de groupe DEUCHE vendredi').id, 'oral-groupe');
+  const prof = C.sanitizeState({ profile: { templates: [
+    { id: 'diaporama', name: 'Mon diapo', keywords: ['powerpoint'], steps: ['Plan', 'Slides'], min: 60 },
+    { id: 'sport-x', name: 'Sport', keywords: ['seance'], steps: ['Échauffement', 'Séance'] },
+    { id: 'devis', off: true },
+    { id: '__proto__', name: 'x', keywords: ['a'], steps: ['b'] },
+    { id: 'vide', name: 'Vide', keywords: [], steps: ['a'] },
+  ] } }).profile;
+  check('modèle : filtrés (piège, vide)', prof.templates.map((m) => m.id), ['diaporama', 'sport-x', 'devis']);
+  check('modèle : le mien remplace celui de l\'appli', [C.missionTemplate('Faire un PowerPoint', prof), C.analyze('Faire un PowerPoint pour vendredi', prof, N).durationMin], [['Plan', 'Slides'], 60]);
+  check('modèle : un modèle à moi', C.missionTemplate('séance de sport', prof), ['Échauffement', 'Séance']);
+  check('modèle : masqué = plus proposé', C.findTemplate('rédiger la proposition commerciale', prof).id, 'dossier');
+  check('modèle : action ponctuelle toujours sans étapes', C.missionTemplate('Envoyer le PowerPoint', prof), []);
+  check('modèle : sans modèles perso, aucun champ ajouté', 'templates' in C.sanitizeState({ profile: {} }).profile, false);
+}
+
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

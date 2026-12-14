@@ -264,6 +264,7 @@
       </div>`).join('');
     $$('[data-size]').forEach((b) => b.classList.toggle('on', b.dataset.size === (local.textSize || 'normal')));
     renderPlaces();
+    renderTemplates();
     $('#syncOwner').value = local.sync.owner || '';
     $('#syncRepo').value = local.sync.repo || '';
     $('#syncToken').value = local.sync.token || '';
@@ -751,6 +752,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $('#planToCal').addEventListener('click', planToCalendar);
     bindPlanner();
     bindMission();
+    bindTemplates();
     $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
@@ -803,6 +805,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const li = e.target.closest && e.target.closest('.task[data-id]');
       if (li && e.target === li) {
         if (e.key === 'Enter') { e.preventDefault(); openMission(li.dataset.id); }
+        else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); openEdit(li.dataset.id); }
         else if (e.key === ' ') { e.preventDefault(); toggleDone(li.dataset.id); }
       }
     });
@@ -811,6 +814,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+      if (!$('#missionSheet').hidden && missionId && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); const id = missionId; closeSheets(); openEdit(id); return; }
       if (!$('#focus').hidden || $$('.sheet-backdrop').some((s) => !s.hidden)) return;
       const k = e.key.toLowerCase();
       if (k === 'n' || k === '+') { e.preventDefault(); $('#fab').click(); }
@@ -1285,11 +1289,11 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     }
     // Étapes
     if (pr || !ro) {
-      const tplN = !pr && !ro ? C.missionTemplate(t.title + ' ' + (t.raw || '')).length : 0;
+      const tplN = !pr && !ro ? C.missionTemplate(t.title + ' ' + (t.raw || ''), state.profile).length : 0;
       parts.push(`<section class="m-sec"><h3>Étapes ${pr ? `<span class="muted">${pr.done}/${pr.total}</span>` : ''}</h3>
         ${pr ? `<div class="m-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${pr.total}" aria-valuenow="${pr.done}"><i style="width:${Math.round(pr.done / pr.total * 100)}%"></i></div>` : ''}
         ${pr ? `<ul class="m-steps">${t.steps.map((x) => `<li class="${x.done ? 'done' : ''}${pr.next && pr.next.id === x.id ? ' next' : ''}">${ro ? `<span class="m-box">${x.done ? '☑' : '☐'}</span>` : `<button class="m-box" data-step="${esc(x.id)}" aria-label="${x.done ? 'Décocher' : 'Cocher'} : ${esc(x.text)}">${x.done ? '✓' : ''}</button>`}<span class="m-step-t">${esc(x.text)}</span>${ro ? '' : `<button class="icon-btn small" data-step-del="${esc(x.id)}" aria-label="Retirer cette étape">✕</button>`}</li>`).join('')}</ul>` : ''}
-        ${ro ? '' : `<div class="m-add"><input id="mStepNew" maxlength="200" placeholder="+ Ajouter une étape (Entrée)" aria-label="Nouvelle étape">${tplN ? `<button class="btn ghost" data-m="suggest">✨ Proposer ${tplN} étapes</button>` : ''}</div>`}
+        ${ro ? '' : `<div class="m-add"><input id="mStepNew" maxlength="200" placeholder="+ Ajouter une étape (Entrée)" aria-label="Nouvelle étape">${tplN ? `<button class="btn ghost" data-m="suggest">✨ Proposer ${tplN} étapes</button>` : ''}${pr && pr.total >= 2 ? '<button class="btn ghost" data-m="save-tpl" title="Réutiliser ces étapes pour les prochaines missions du même genre">💾 En faire un modèle</button>' : ''}</div>`}
       </section>`);
     }
     // Détail
@@ -1369,7 +1373,8 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const act = b.dataset.m;
       if (act === 'unclamp') { const d = $('#mBody .m-detail'); if (d) d.classList.remove('clamp'); b.remove(); return; }
       if (!t) return;
-      if (act === 'suggest') { t.steps = C.makeSteps(C.missionTemplate(t.title + ' ' + (t.raw || ''))); mSave(t); toast('Étapes proposées : retire ou ajoute ce que tu veux'); }
+      if (act === 'suggest') { t.steps = C.makeSteps(C.missionTemplate(t.title + ' ' + (t.raw || ''), state.profile)); mSave(t); toast('Étapes proposées : retire ou ajoute ce que tu veux'); }
+      else if (act === 'save-tpl') { saveAsTemplate(t); }
       else if (act === 'detail-edit') { editingDetail = !editingDetail; renderMission(); if (editingDetail) $('#mDetail').focus(); }
       else if (act === 'detail-save') { const v = $('#mDetail').value.replace(/\r/g, '').trim().slice(0, 20000); if (v) t.detail = v; else delete t.detail; editingDetail = false; mSave(t); toast('Détail enregistré'); }
       else if (act === 'link-add') {
@@ -1415,6 +1420,76 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     if (!d) { toast('Ce lien de fiche est abîmé'); return; }
     const live = byId(d.id);
     if (live && !live.deleted) openMission(live.id); else openMissionStatic(d);
+  }
+
+  // ---------- Mes modèles d'étapes ----------
+  let openTpl = null;
+  const tplWords = (txt) => txt.split(',').map((x) => x.trim()).filter(Boolean);
+  function renderTemplates() {
+    const list = C.templatesFor(state.profile);
+    const hidden = (state.profile.templates || []).filter((m) => m.off).map((m) => C.BUILTIN_TEMPLATES.find((b) => b.id === m.id)).filter(Boolean);
+    $('#templates').innerHTML = list.map((m) => `<details class="tpl-row" data-tid="${esc(m.id)}" ${openTpl === m.id ? 'open' : ''}>
+        <summary><b>${esc(m.name)}</b> <span class="muted small">${m.steps.length} étapes${m.own ? ' · à toi' : m.edited ? ' · modifié' : ''}</span></summary>
+        <label>Nom <input data-tf="name" maxlength="60" value="${esc(m.name)}"></label>
+        <label>Mots déclencheurs <small>(séparés par des virgules)</small> <input data-tf="keywords" maxlength="600" value="${esc(m.keywords.join(', '))}"></label>
+        <label>Étapes <small>(une par ligne)</small> <textarea data-tf="steps" rows="${Math.min(10, m.steps.length + 1)}">${esc(m.steps.join('\n'))}</textarea></label>
+        <label class="inline small">Durée habituelle <input data-tf="min" type="number" min="5" max="1440" step="5" value="${m.min || ''}"> min</label>
+        <div class="row tight">
+          <button class="btn primary" data-tpl-save>Enregistrer</button>
+          ${m.own ? '<button class="btn ghost" data-tpl-del>Supprimer</button>' : `${m.edited ? '<button class="btn ghost" data-tpl-reset>Rétablir l\'original</button>' : ''}<button class="btn ghost" data-tpl-hide>Ne plus proposer</button>`}
+        </div>
+      </details>`).join('') + (hidden.length ? `<p class="muted small">Masqués : ${hidden.map((b) => `<button class="btn ghost small" data-tpl-show="${esc(b.id)}">${esc(b.name)} ↺</button>`).join(' ')}</p>` : '');
+  }
+  function putTemplate(m) {
+    const clean = C.sanitizeTemplate(m);
+    if (!clean) return false;
+    const list = state.profile.templates = (state.profile.templates || []).filter((x) => x.id !== clean.id);
+    list.unshift(clean);
+    state.settingsUpdatedAt = Date.now(); save();
+    return true;
+  }
+  function dropTemplate(id) {
+    state.profile.templates = (state.profile.templates || []).filter((x) => x.id !== id);
+    if (!state.profile.templates.length) delete state.profile.templates;
+    state.settingsUpdatedAt = Date.now(); save();
+  }
+  function saveAsTemplate(t) {
+    const guess = C.findTemplate(t.title + ' ' + (t.raw || ''), state.profile);
+    const words = prompt('Ce modèle sera proposé quand une tâche contient… (mots séparés par des virgules)', guess ? guess.keywords.slice(0, 4).join(', ') : C.norm(t.title).split(' ').filter((w) => w.length > 3).slice(0, 2).join(' '));
+    if (words === null) return;
+    const kw = tplWords(words);
+    if (!kw.length) { toast('Indique au moins un mot déclencheur'); return; }
+    const id = guess && !guess.own ? guess.id : 'mod-' + C.uid().slice(-6);
+    const ok = putTemplate({ id, name: guess ? guess.name : t.title.slice(0, 60), keywords: kw, steps: t.steps.map((x) => x.text), min: t.durationMin });
+    toast(ok ? `Modèle enregistré : les prochaines missions avec « ${kw[0]} » auront ces ${t.steps.length} étapes` : 'Modèle non valide');
+  }
+  function bindTemplates() {
+    $('#templates').addEventListener('toggle', (e) => { const d = e.target.closest && e.target.closest('[data-tid]'); if (d && d.open) openTpl = d.dataset.tid; }, true);
+    $('#templates').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-tid]');
+      const show1 = e.target.closest('[data-tpl-show]');
+      if (show1) { dropTemplate(show1.dataset.tplShow); renderTemplates(); toast('Modèle réaffiché'); return; }
+      if (!row) return;
+      const id = row.dataset.tid;
+      const f = (k) => row.querySelector(`[data-tf="${k}"]`).value;
+      if (e.target.closest('[data-tpl-save]')) {
+        const ok = putTemplate({ id, name: f('name'), keywords: tplWords(f('keywords')), steps: f('steps').split('\n'), min: f('min') ? +f('min') : undefined });
+        openTpl = id; renderTemplates(); toast(ok ? 'Modèle enregistré' : 'Il faut au moins un mot déclencheur et une étape');
+      } else if (e.target.closest('[data-tpl-del]')) {
+        const before = (state.profile.templates || []).find((x) => x.id === id);
+        dropTemplate(id); renderTemplates(); toast('Modèle supprimé', () => { putTemplate(before); renderTemplates(); });
+      } else if (e.target.closest('[data-tpl-reset]')) { dropTemplate(id); openTpl = id; renderTemplates(); toast("Modèle d'origine rétabli"); }
+      else if (e.target.closest('[data-tpl-hide]')) {
+        state.profile.templates = (state.profile.templates || []).filter((x) => x.id !== id).concat([{ id, off: true }]);
+        state.settingsUpdatedAt = Date.now(); save(); renderTemplates(); toast('Ce modèle ne sera plus proposé', () => { dropTemplate(id); renderTemplates(); });
+      }
+    });
+    $('#addTpl').addEventListener('click', () => {
+      const id = 'mod-' + C.uid().slice(-6);
+      putTemplate({ id, name: 'Nouveau modèle', keywords: ['mot declencheur'], steps: ['Première étape', 'Deuxième étape'] });
+      openTpl = id; renderTemplates();
+      const inp = $(`[data-tid="${id}"] [data-tf="name"]`); if (inp) { inp.focus(); inp.select(); }
+    });
   }
 
   // ---------- Démarrage ----------

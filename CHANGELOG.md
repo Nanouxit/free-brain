@@ -1,5 +1,15 @@
 # Historique des versions
 
+## Version 7 : tes modèles d'étapes
+
+- **Mes modèles d'étapes** (Réglages) : modifie les étapes proposées par l'appli, masque celles qui ne te servent pas, crée les tiennes (mots déclencheurs, étapes, durée habituelle). Tes modèles passent devant ceux de l'appli et se synchronisent entre tes appareils.
+- **« 💾 En faire un modèle »** dans une fiche : les étapes d'une vraie mission deviennent le modèle des prochaines missions du même genre.
+- **Deux modèles en plus** : note de synthèse (constat, analyse, projection) et oral de groupe (diaporama + conducteur : qui dit quoi, quand).
+- **Sur PC, touche E** : modifier directement une tâche (depuis la liste ou depuis sa fiche) ; Entrée ou un clic ouvre toujours la fiche.
+- **Tests** : 240 tests du moteur, 52 scénarios « fiche » dans le navigateur.
+
+---
+
 ## Version 6 : titre court, fiche mission derrière
 
 - **Titre court, détail derrière** : le titre est ce qui s'affiche dans les rappels et le plan ; un clic sur une tâche ouvre sa **fiche mission** : détail mis en forme (titres, listes, gras, liens), étapes à cocher avec barre de progression, liens et fichiers, personne, lieu.

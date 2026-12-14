@@ -51,8 +51,25 @@ Tous les champs nouveaux sont **facultatifs** : un fichier ancien reste valide, 
 | `done`, `doneAt` | booléen, horodatage | Faite. Les tâches faites gardent leur détail (historique, recherche). |
 | `createdAt`, `updatedAt` | horodatage en millisecondes | **Mettre à jour `updatedAt` à chaque modification** : en cas de conflit, la version la plus récente gagne. |
 
+## Modèles d'étapes (dans `profile.templates`)
+
+Facultatif. Les modèles se règlent dans l'appli (Réglages › Mes modèles d'étapes), mais peuvent aussi être écrits ici :
+
+```json
+"profile": {
+  "templates": [
+    { "id": "note-synthese", "name": "Note de synthèse", "keywords": ["note de synthese", "jacquet"], "steps": ["Lire l'article", "Constat", "Analyse", "Projection", "Rédiger", "Déposer"], "min": 120 },
+    { "id": "voyage", "off": true }
+  ]
+}
+```
+
+- `keywords` : mots déclencheurs, sans accents. Une tâche qui en contient un reçoit ces étapes.
+- Un `id` identique à un modèle de l'appli (`note-synthese`, `oral-groupe`, `diaporama`, `oral`, `dossier`, `revisions`, `candidature`, `entretien`, `devis`, `admin`, `voyage`, `demenagement`) le **remplace** ; `"off": true` le masque.
+- Les modèles perso passent devant ceux de l'appli.
+
 ## Ce que l'appli fait toute seule
 
-- **Étapes proposées** pour les missions reconnues (diaporama, dossier, révisions, candidature, devis, démarche administrative, voyage, déménagement) quand `steps` est absent : bouton « ✨ Proposer des étapes » dans la fiche, ou automatiquement à la saisie.
+- **Étapes proposées** pour les missions reconnues (note de synthèse, oral de groupe, diaporama, dossier, révisions, candidature, devis, démarche administrative, voyage, déménagement, et tes propres modèles) quand `steps` est absent : bouton « ✨ Proposer des étapes » dans la fiche, ou automatiquement à la saisie.
 - **Rappels** : le titre seul dans la notification ; dans l'événement du calendrier, la prochaine étape, le détail (résumé), les étapes et un lien « Ouvrir la fiche ».
 - **Sécurité** : tout est filtré à l'import (longueurs, formats, liens). Aucun code (HTML, script) n'est jamais exécuté, même dans `detail`.

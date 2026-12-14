@@ -463,9 +463,9 @@
 
     let title = periodTitle || cleanTitle(rawForTitle, { due: when.due, time: when.time, durationExplicit: dur.explicit });
     if (title.length > TITLE_MAX) { const sp = splitTitle(title); title = sp.title; detail = [sp.rest, detail].filter(Boolean).join('\n'); }
-    const steps = kind === 'periode' || waitingFor ? [] : missionTemplate(title + ' ' + raw);
+    const steps = kind === 'periode' || waitingFor ? [] : missionTemplate(title + ' ' + raw, profile);
     // Une mission reconnue (diaporama, dossier, révisions…) n'est pas une tâche de 10 min : durée réaliste + petit enjeu
-    if (steps.length && !dur.explicit) { dur.min = missionMinutes(title + ' ' + raw) || dur.min; impBonus += 10; }
+    if (steps.length && !dur.explicit) { dur.min = missionMinutes(title + ' ' + raw, profile) || dur.min; impBonus += 10; }
     if (waitingFor && when.due) waitingFor.followUp = when.due;
     const task = {
       id: uid(),
@@ -875,28 +875,52 @@
     first = first.replace(/[\s:;,–-]+$/, '');
     return { title: first || 'Tâche', rest };
   }
-  // Étapes proposées automatiquement selon le type de mission (aucune pour les tâches simples)
-  const MISSION_TEMPLATES = [
-    { re: /\b(diaporama|powerpoint|power point|ppt|slides?|keynote|canva|presentation|expose|soutenance|pitch)\b/, min: 150, steps: ['Relire la consigne : ce qui est attendu, durée, format', 'Faire le plan (une idée par diapo)', 'Rassembler le contenu : chiffres, exemples, visuels', 'Créer les diapos', 'Relire : fautes, sources, lisibilité', 'Répéter à voix haute, chrono en main', 'Envoyer ou déposer le fichier'] },
-    { re: /\b(oral|grand oral)\b/, min: 90, steps: ['Relire la consigne et la durée', 'Faire le plan de l\'oral', 'Préparer les notes ou le conducteur', 'Répéter à voix haute, chrono en main', 'Préparer les questions probables'] },
-    { re: /\b(memoire|dossier|rapport|note de synthese|dissertation|redaction|rediger|devoir maison|dm|compte rendu|synthese|fiche de lecture)\b/, min: 180, steps: ['Relire la consigne et le barème', 'Rassembler les sources', 'Faire le plan détaillé', 'Rédiger le premier jet', 'Relire, corriger, mettre en forme', 'Vérifier les sources et la bibliographie', 'Rendre ou déposer'] },
-    { re: /\b(reviser|revision|revisions|partiel|partiels|examen|exam|controle|qcm|ds|bac blanc)\b/, min: 120, steps: ['Lister les chapitres à revoir', 'Faire ou relire les fiches', 'S\'entraîner sur des sujets ou exercices', 'Revoir les points faibles', 'Préparer le matériel et la convocation'] },
-    { re: /\b(candidature|postuler|lettre de motivation|cv|monmaster|parcoursup)\b/, min: 90, steps: ['Relire l\'offre ou la formation, noter les mots-clés', 'Adapter le CV', 'Écrire la lettre', 'Faire relire', 'Envoyer et noter la date de relance'] },
-    { re: /\b(entretien)\b/, min: 60, steps: ['Relire l\'offre et l\'entreprise', 'Préparer une présentation de 2 min', 'Préparer 3 questions à poser', 'Vérifier le trajet et la tenue'] },
-    { re: /\b(devis|appel d'offres|appel d offres|ao|proposition commerciale|chiffrage)\b/, min: 90, steps: ['Relire le besoin du client', 'Chiffrer', 'Rédiger le document', 'Faire valider', 'Envoyer et prévoir la relance'] },
-    { re: /\b(dossier administratif|dossier caf|declaration|formulaire|demarche|resilier|resiliation|renouveler|renouvellement|carte vitale|passeport|carte d'identite|demande d'apl|demande de bourse)\b/, min: 30, steps: ['Rassembler les papiers nécessaires', 'Remplir le formulaire ou préparer l\'appel', 'Envoyer ou déposer', 'Garder le justificatif et noter la date'] },
-    { re: /\b(voyage|valise|partir en|depart en|vacances)\b/, min: 60, steps: ['Vérifier billets et horaires', 'Préparer papiers et chargeurs', 'Faire la valise', 'Prévenir et organiser l\'absence'] },
-    { re: /\b(demenagement|demenager)\b/, min: 240, steps: ['Trier et donner', 'Réserver camion ou déménageurs', 'Faire les cartons', 'Changer d\'adresse (CAF, banque, impôts…)', 'État des lieux'] },
+  // Modèles d'étapes : ceux de l'appli + les tiens (Réglages > Mes modèles), les tiens passent devant.
+  // Un modèle = des mots déclencheurs (sans accents) + des étapes + une durée réaliste.
+  const BUILTIN_TEMPLATES = [
+    { id: 'note-synthese', name: 'Note de synthèse (constat, analyse, projection)', keywords: ['note de synthese', 'notes de synthese', 'synthese d article', 'analyse d article', 'analyser l article', 'analyser un article'], min: 120, steps: ['Lire les consignes et la question posée', 'Lire l\'article et surligner les idées clés', 'Constat : ce que dit l\'article (faits, chiffres)', 'Analyse : relier aux notions du cours', 'Projection : enjeux et recommandations', 'Rédiger la page (constat, analyse, projection)', 'Relire et déposer'] },
+    { id: 'oral-groupe', name: 'Oral de groupe (diaporama + conducteur)', keywords: ['oral de groupe', 'soutenance de groupe', 'presentation de groupe', 'expose de groupe', 'oral en groupe'], min: 180, steps: ['Analyser le cas ou l\'article ensemble', 'Faire le plan et répartir qui dit quoi', 'Créer le diaporama', 'Écrire le conducteur (qui parle, quand, combien de temps)', 'Répéter ensemble, chrono en main', 'Préparer les réponses aux questions probables'] },
+    { id: 'diaporama', name: 'Diaporama, présentation', keywords: ['diaporama', 'diaporamas', 'powerpoint', 'power point', 'ppt', 'slide', 'slides', 'keynote', 'canva', 'presentation', 'expose', 'soutenance', 'pitch'], min: 150, steps: ['Relire la consigne : ce qui est attendu, durée, format', 'Faire le plan (une idée par diapo)', 'Rassembler le contenu : chiffres, exemples, visuels', 'Créer les diapos', 'Relire : fautes, sources, lisibilité', 'Répéter à voix haute, chrono en main', 'Envoyer ou déposer le fichier'] },
+    { id: 'oral', name: 'Oral', keywords: ['oral', 'grand oral'], min: 90, steps: ['Relire la consigne et la durée', 'Faire le plan de l\'oral', 'Préparer les notes ou le conducteur', 'Répéter à voix haute, chrono en main', 'Préparer les questions probables'] },
+    { id: 'dossier', name: 'Dossier, mémoire, rapport', keywords: ['memoire', 'dossier', 'rapport', 'dissertation', 'redaction', 'rediger', 'devoir maison', 'dm', 'compte rendu', 'synthese', 'fiche de lecture'], min: 180, steps: ['Relire la consigne et le barème', 'Rassembler les sources', 'Faire le plan détaillé', 'Rédiger le premier jet', 'Relire, corriger, mettre en forme', 'Vérifier les sources et la bibliographie', 'Rendre ou déposer'] },
+    { id: 'revisions', name: 'Révisions, examen', keywords: ['reviser', 'revision', 'revisions', 'partiel', 'partiels', 'examen', 'exam', 'controle', 'qcm', 'ds', 'bac blanc'], min: 120, steps: ['Lister les chapitres à revoir', 'Faire ou relire les fiches', 'S\'entraîner sur des sujets ou exercices', 'Revoir les points faibles', 'Préparer le matériel et la convocation'] },
+    { id: 'candidature', name: 'Candidature', keywords: ['candidature', 'candidatures', 'postuler', 'lettre de motivation', 'cv', 'monmaster', 'parcoursup'], min: 90, steps: ['Relire l\'offre ou la formation, noter les mots-clés', 'Adapter le CV', 'Écrire la lettre', 'Faire relire', 'Envoyer et noter la date de relance'] },
+    { id: 'entretien', name: 'Entretien', keywords: ['entretien'], min: 60, steps: ['Relire l\'offre et l\'entreprise', 'Préparer une présentation de 2 min', 'Préparer 3 questions à poser', 'Vérifier le trajet et la tenue'] },
+    { id: 'devis', name: "Devis, appel d'offres", keywords: ['devis', 'appel d\'offres', 'appel d offres', 'ao', 'proposition commerciale', 'chiffrage'], min: 90, steps: ['Relire le besoin du client', 'Chiffrer', 'Rédiger le document', 'Faire valider', 'Envoyer et prévoir la relance'] },
+    { id: 'admin', name: 'Démarche administrative', keywords: ['dossier administratif', 'dossier caf', 'declaration', 'formulaire', 'demarche', 'resilier', 'resiliation', 'renouveler', 'renouvellement', 'carte vitale', 'passeport', 'carte d\'identite', 'demande d\'apl', 'demande de bourse'], min: 30, steps: ['Rassembler les papiers nécessaires', 'Remplir le formulaire ou préparer l\'appel', 'Envoyer ou déposer', 'Garder le justificatif et noter la date'] },
+    { id: 'voyage', name: 'Voyage', keywords: ['voyage', 'valise', 'partir en', 'depart en', 'vacances'], min: 60, steps: ['Vérifier billets et horaires', 'Préparer papiers et chargeurs', 'Faire la valise', 'Prévenir et organiser l\'absence'] },
+    { id: 'demenagement', name: 'Déménagement', keywords: ['demenagement', 'demenager'], min: 240, steps: ['Trier et donner', 'Réserver camion ou déménageurs', 'Faire les cartons', 'Changer d\'adresse (CAF, banque, impôts…)', 'État des lieux'] },
   ];
   // Une action ponctuelle (« envoyer le devis », « appeler la banque ») n'est pas une mission à découper
   const QUICK_START = /^\s*(appeler|telephoner|rappeler|envoyer|renvoyer|payer|poster|repondre|relancer|imprimer|acheter|deposer|recuperer|signer|transferer|confirmer|reserver)\b/;
-  function missionTemplate(text) {
-    const t = norm(text).replace(/'/g, "'");
-    if (QUICK_START.test(t)) return [];
-    const tpl = MISSION_TEMPLATES.find((m) => m.re.test(t));
-    return tpl ? tpl.steps.slice() : [];
+  // Liste effective : tes modèles d'abord, puis ceux de l'appli (sauf ceux que tu as modifiés ou masqués)
+  function templatesFor(profile) {
+    const mine = (profile && Array.isArray(profile.templates)) ? profile.templates : [];
+    const byId = new Map(mine.map((t) => [t.id, t]));
+    const own = mine.filter((t) => !t.off && !BUILTIN_TEMPLATES.some((b) => b.id === t.id)).map((t) => ({ ...t, own: true }));
+    const base = BUILTIN_TEMPLATES.filter((b) => !(byId.get(b.id) && byId.get(b.id).off)).map((b) => (byId.has(b.id) ? { ...b, ...byId.get(b.id), builtin: true, edited: true } : { ...b, builtin: true }));
+    return [...own, ...base];
   }
-  const missionMinutes = (text) => { const t = norm(text); if (QUICK_START.test(t)) return null; const tpl = MISSION_TEMPLATES.find((m) => m.re.test(t)); return tpl ? tpl.min : null; };
+  function findTemplate(text, profile) {
+    const t = ' ' + norm(text).replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    if (QUICK_START.test(t.trim())) return null;
+    return templatesFor(profile).find((m) => (m.keywords || []).some((k) => { const n = norm(k).replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim(); return n && t.includes(' ' + n + ' '); })) || null;
+  }
+  function missionTemplate(text, profile) { const m = findTemplate(text, profile); return m ? m.steps.slice() : []; }
+  const missionMinutes = (text, profile) => { const m = findTemplate(text, profile); return m ? m.min || null : null; };
+  // Un modèle venant de l'extérieur (synchro, import) : filtré et borné
+  function sanitizeTemplate(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    const id = typeof m.id === 'string' && SAFE_ID.test(m.id) && !['__proto__', 'constructor', 'prototype'].includes(m.id) ? m.id : null;
+    if (!id) return null;
+    if (m.off === true) return { id, off: true };
+    const steps = (Array.isArray(m.steps) ? m.steps : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 200)).slice(0, 30);
+    const keywords = (Array.isArray(m.keywords) ? m.keywords : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 40)).slice(0, 20);
+    if (!steps.length || !keywords.length) return null;
+    const out = { id, name: str(m.name, 60).trim() || 'Modèle', keywords, steps };
+    if (typeof m.min === 'number' && Number.isFinite(m.min)) out.min = Math.round(Math.max(5, Math.min(1440, m.min)));
+    return out;
+  }
   const stepId = () => 's' + Math.random().toString(36).slice(2, 8);
   const makeSteps = (list) => list.map((text) => ({ id: stepId(), text, done: false }));
   // En attente de quelqu'un : bloqué jusqu'à la date de relance (3 jours par défaut)
@@ -1112,7 +1136,10 @@
     if (!domains.length) domains = JSON.parse(JSON.stringify(DEFAULT_DOMAINS));
     const pids = new Set();
     const places = src.profile && Array.isArray(src.profile.places) ? src.profile.places.slice(0, 20).map(sanitizePlace).filter((p) => p && !pids.has(p.id) && pids.add(p.id)) : [];
+    const tids = new Set();
+    const templates = src.profile && Array.isArray(src.profile.templates) ? src.profile.templates.slice(0, 60).map(sanitizeTemplate).filter((m) => m && !tids.has(m.id) && tids.add(m.id)) : [];
     const profile = { domains, places };
+    if (templates.length) profile.templates = templates;
     const plan = sanitizePlan(src.profile && src.profile.plan);
     if (plan) profile.plan = plan;
     return { version: 1, tasks, profile, settingsUpdatedAt: num(src.settingsUpdatedAt, 0, Date.now() + 86400000, 0) };
@@ -1224,7 +1251,7 @@
 
   const Core = {
     parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
-    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, missionTemplate, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, missionTemplate, templatesFor, findTemplate, sanitizeTemplate, BUILTIN_TEMPLATES, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, timeRange, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,
