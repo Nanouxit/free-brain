@@ -94,7 +94,7 @@
       <details class="done-box" id="doneBox">
         <summary>Fait (<span id="doneCount">0</span>)</summary>
         <ul class="tasks done" id="doneTasks"></ul>
-        <button class="btn ghost danger" id="purgeDone">Effacer les tâches faites</button>
+        <div class="row tight"><button class="btn ghost" id="openHist">📚 Historique complet</button><button class="btn ghost danger" id="purgeDone">Effacer les tâches faites</button></div>
       </details>
       <div class="card stats" id="weekStats"></div>
     </section>
@@ -265,6 +265,20 @@
         <button class="icon-btn" data-close aria-label="Fermer">✕</button>
       </div>
       <div id="mBody"></div>
+    </div>
+  </div>
+
+  <!-- Historique des missions terminées -->
+  <div class="sheet-backdrop" id="histSheet" hidden>
+    <div class="sheet hist" role="dialog" aria-modal="true" aria-labelledby="hTitle">
+      <div class="sheet-head">
+        <h2 id="hTitle">📚 Historique</h2>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <p class="muted small" id="hStats"></p>
+      <input id="hSearch" class="search" type="search" placeholder="Rechercher dans les missions terminées…" autocomplete="off">
+      <div class="h-doms" id="hDoms" role="group" aria-label="Domaine"></div>
+      <div id="hList"></div>
     </div>
   </div>
 

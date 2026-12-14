@@ -392,5 +392,36 @@ check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache',
   check('modèle : sans modèles perso, aucun champ ajouté', 'templates' in C.sanitizeState({ profile: {} }).profile, false);
 }
 
+// 26. « Développer avec Gemini » et historique (session 8)
+{
+  const N = new Date(2026, 11, 14, 23, 0);
+  const t = C.analyze('Faire un PowerPoint pour vendredi : 10 slides sur Zara', null, N);
+  const pr = C.aiDevelopPrompt(t, null, N);
+  ok('IA : la consigne contient la mission et l\'interdiction d\'inventer', pr.includes('« Faire un PowerPoint »') && pr.includes('10 slides sur Zara') && /n'invente AUCUN fait/.test(pr));
+  ok('IA : la consigne reprend les étapes déjà là', pr.includes('- Faire le plan (une idée par diapo)'));
+  const out = { detail: '# Objectif\n- Présenter Zara\n<img src=x onerror=1>', steps: ['1. Lire la consigne', '- Faire le plan', '', 42, 'x'.repeat(300)] };
+  const patch = C.applyAiDevelop(t, out);
+  ok('IA : détail ajouté à la suite, marqué « à vérifier »', patch.detail.startsWith('10 slides sur Zara\n\n---\n# Objectif') && patch.detail.endsWith('(Proposé par l\'IA Gemini : à vérifier.)'));
+  check('IA : étapes nettoyées et bornées', patch.steps.map((x) => x.text.length <= 120 && !/^[-\d]/.test(x.text)), [true, true, true]);
+  t.steps[0].done = true;
+  check('IA : étapes commencées jamais remplacées', 'steps' in C.applyAiDevelop(t, out), false);
+  check('IA : réponse vide ou bizarre = rien', [C.applyAiDevelop(t, null), C.applyAiDevelop(t, { detail: 42, steps: 'x' }), C.applyAiDevelop(t, [])], [null, null, null]);
+  ok('IA : sécurité, le code reste du texte (affiché échappé)', C.sanitizeTask({ id: 'a', title: 'x', detail: patch.detail }).detail.includes('<img src=x onerror=1>'));
+  // Historique
+  const d = (y, m, dd) => new Date(y, m, dd, 12).getTime();
+  const tasks = [
+    { id: 'a', title: 'Note de synthèse Zara', done: true, doneAt: d(2026, 11, 10), domainId: 'etudes', detail: 'constat analyse' },
+    { id: 'b', title: 'Devis client', done: true, doneAt: d(2026, 11, 12), domainId: 'alternance' },
+    { id: 'c', title: 'Dossier PAC', done: true, doneAt: d(2026, 10, 20), domainId: 'etudes' },
+    { id: 'e', title: 'Pas fini', done: false },
+    { id: 'f', title: 'Effacée', done: true, deleted: true, doneAt: d(2026, 11, 13) },
+  ];
+  const h = C.historyGroups(tasks);
+  check('historique : par mois, le plus récent d\'abord', h.groups.map((g) => [g.label, g.items.map((x) => x.id)]), [['Décembre 2026', ['b', 'a']], ['Novembre 2026', ['c']]]);
+  check('historique : total sans les effacées ni les en cours', h.total, 3);
+  check('historique : recherche dans le détail', C.historyGroups(tasks, { q: 'analyse' }).total, 1);
+  check('historique : filtre par domaine', C.historyGroups(tasks, { domainId: 'etudes' }).groups.flatMap((g) => g.items.map((x) => x.id)), ['a', 'c']);
+}
+
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

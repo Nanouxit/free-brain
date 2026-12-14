@@ -1,5 +1,15 @@
 # Historique des versions
 
+## Version 8 : « ✨ Développer avec Gemini » et historique des missions
+
+- **✨ Développer** (dans la fiche, si l'IA est activée) : Gemini rédige l'objectif, ce qu'il faut vérifier (consignes, format, destinataire…), les points d'attention et 5 à 8 étapes. Règle stricte : aucun fait inventé ; ce qui manque est listé « à vérifier ». Le détail est **ajouté à la suite** du tien, les étapes ne remplacent jamais des étapes déjà commencées, et tout s'annule en un toucher.
+- **Confidentialité** : avant le premier envoi, l'appli rappelle que l'offre gratuite de Gemini peut servir à Google pour améliorer ses modèles. Pour une mission du domaine Alternance / travail, l'avertissement (pas de noms de clients, de prix, d'appels d'offres) revient **à chaque fois**.
+- **📚 Historique** (Agenda › Fait › Historique complet) : toutes les missions terminées, par mois, avec compteurs (ce mois-ci, cette semaine), recherche dans le détail et filtre par domaine. Un toucher rouvre la fiche, « ← Historique » pour revenir.
+- **Détail** : une ligne « --- » s'affiche comme un séparateur.
+- **Tests** : 251 tests du moteur ; 21 scénarios dans le navigateur avec des réponses Gemini simulées (rien n'est envoyé), dont les erreurs et l'avertissement Alternance.
+
+---
+
 ## Version 7 : tes modèles d'étapes
 
 - **Mes modèles d'étapes** (Réglages) : modifie les étapes proposées par l'appli, masque celles qui ne te servent pas, crée les tiennes (mots déclencheurs, étapes, durée habituelle). Tes modèles passent devant ceux de l'appli et se synchronisent entre tes appareils.

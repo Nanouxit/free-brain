@@ -753,6 +753,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     bindPlanner();
     bindMission();
     bindTemplates();
+    bindHist();
     $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
@@ -1216,7 +1217,8 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   }
 
   // ---------- Fiche mission : le détail derrière le titre court ----------
-  let missionId = null, missionStatic = null, editingDetail = false;
+  let missionId = null, missionStatic = null, editingDetail = false, missionFrom = null, aiBusy = false;
+  const aiReady = () => !!(local.ai && local.ai.on && local.ai.key);
   // Mise en forme légère et sûre : titres #, listes -, 1., cases [ ], **gras**, `code`, liens
   function md(text) {
     const inline = (raw) => esc(raw)
@@ -1230,6 +1232,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const l = line.replace(/\s+$/, '');
       let m;
       if (!l.trim()) { close(); continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { close(); out.push('<hr>'); continue; }
       if ((m = l.match(/^\s*#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); continue; }
       if ((m = l.match(/^\s*[-*•]\s+\[([ xX])\]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li class="todo">${m[1] === ' ' ? '☐' : '☑'} ${inline(m[2])}</li>`); continue; }
       if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
@@ -1247,9 +1250,9 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     if (/moodle|cnam|univ|ecole|ent\.|lecnam/i.test(u)) return '🎓';
     return '🔗';
   }
-  function openMission(id) {
+  function openMission(id, from) {
     const t = byId(id); if (!t || t.deleted) return;
-    missionId = id; missionStatic = null; editingDetail = false;
+    missionId = id; missionStatic = null; editingDetail = false; missionFrom = from || null;
     closeSheets(); openSheet('#missionSheet'); renderMission();
     $('#missionSheet .sheet').scrollTop = 0;
   }
@@ -1299,7 +1302,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     // Détail
     if (t.detail || !ro) {
       const long = t.detail && t.detail.split('\n').length > 22;
-      parts.push(`<section class="m-sec"><h3>Détail ${ro ? '' : `<button class="btn ghost small" data-m="detail-edit">${editingDetail ? 'Fermer' : t.detail ? '✏️ Modifier' : '✏️ Écrire'}</button>`}</h3>
+      parts.push(`<section class="m-sec"><h3>Détail ${ro ? '' : `<span class="row tight">${aiReady() && !t.done ? `<button class="btn ghost small" data-m="ai-develop" ${aiBusy ? 'disabled' : ''} title="Gemini rédige l'objectif, ce qu'il faut vérifier et les étapes">${aiBusy ? '✨ Gemini réfléchit…' : '✨ Développer'}</button>` : ''}<button class="btn ghost small" data-m="detail-edit">${editingDetail ? 'Fermer' : t.detail ? '✏️ Modifier' : '✏️ Écrire'}</button></span>`}</h3>
         ${editingDetail ? `<textarea id="mDetail" rows="10" maxlength="20000" placeholder="Contexte, consignes, ce qui est attendu, qui contacter… (# titre, - liste, **gras**, liens)">${esc(t.detail || '')}</textarea><div class="row tight"><button class="btn primary" data-m="detail-save">Enregistrer</button></div>`
           : t.detail ? `<div class="m-detail md${long ? ' clamp' : ''}">${md(t.detail)}</div>${long ? '<button class="btn ghost small" data-m="unclamp">Voir tout</button>' : ''}` : '<p class="muted small">Rien pour l\'instant. Le titre reste court ; tout le reste vit ici.</p>'}
       </section>`);
@@ -1326,6 +1329,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
         <button class="btn ghost" data-m="pin">${t.pinned ? 'Désépingler' : '📌 Épingler'}</button>
         ${t.waitingFor ? '' : '<button class="btn ghost" data-m="wait">⏳ J\'attends quelqu\'un</button>'}
         <button class="btn ghost" data-m="edit">✏️ Date, durée, domaine…</button>
+        ${missionFrom === 'hist' ? '<button class="btn ghost" data-m="back-hist">← Historique</button>' : ''}
       </div>`);
     } else if (t.links && t.links.length === 0 && !t.detail && !pr) parts.push('<p class="muted">Pas d\'autre détail pour cette mission.</p>');
     $('#mBody').innerHTML = parts.join('');
@@ -1375,6 +1379,8 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (!t) return;
       if (act === 'suggest') { t.steps = C.makeSteps(C.missionTemplate(t.title + ' ' + (t.raw || ''), state.profile)); mSave(t); toast('Étapes proposées : retire ou ajoute ce que tu veux'); }
       else if (act === 'save-tpl') { saveAsTemplate(t); }
+      else if (act === 'ai-develop') { aiDevelop(t); }
+      else if (act === 'back-hist') { openHist(); }
       else if (act === 'detail-edit') { editingDetail = !editingDetail; renderMission(); if (editingDetail) $('#mDetail').focus(); }
       else if (act === 'detail-save') { const v = $('#mDetail').value.replace(/\r/g, '').trim().slice(0, 20000); if (v) t.detail = v; else delete t.detail; editingDetail = false; mSave(t); toast('Détail enregistré'); }
       else if (act === 'link-add') {
@@ -1490,6 +1496,60 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       openTpl = id; renderTemplates();
       const inp = $(`[data-tid="${id}"] [data-tf="name"]`); if (inp) { inp.focus(); inp.select(); }
     });
+  }
+
+  // « ✨ Développer avec Gemini » : rédige objectif, points à vérifier et étapes, sans rien inventer
+  async function aiDevelop(t) {
+    if (aiBusy) return;
+    const work = (t.domainId || '') === 'alternance';
+    if (!local.aiDevelopOk || work) {
+      const msg = work
+        ? "Mission « Alternance » : le titre et le détail vont partir chez Google (Gemini, offre gratuite, qui peut servir à améliorer leurs modèles). N'envoie rien de confidentiel : noms de clients, prix, appels d'offres. Continuer ?"
+        : "Le titre et le détail de cette mission vont être envoyés à Google (Gemini, offre gratuite, qui peut servir à améliorer leurs modèles). À éviter pour tout ce qui est confidentiel. Continuer ?";
+      if (!confirm(msg)) return;
+      if (!work) { local.aiDevelopOk = true; saveLocal(); }
+    }
+    aiBusy = true; if (missionId === t.id) renderMission();
+    try {
+      const out = await callGemini(C.aiDevelopPrompt(t, state.profile, now()));
+      const patch = C.applyAiDevelop(t, out);
+      if (!patch) throw new Error('réponse vide');
+      const before = snapshot(t);
+      Object.assign(t, patch); touch(t); save(); render();
+      toast(patch.steps ? 'Mission développée : relis et ajuste' : 'Détail ajouté (tes étapes déjà commencées sont gardées)', () => { restore(t, before); touch(t); save(); render(); if (missionId === t.id) renderMission(); });
+    } catch (err) {
+      toast(`Gemini n'a pas répondu (${String(err.message || err).slice(0, 60)}). Rien n'a changé.`);
+    } finally {
+      aiBusy = false; if (missionId === t.id) renderMission();
+    }
+  }
+
+  // ---------- Historique des missions terminées ----------
+  let histDom = '';
+  function openHist() { closeSheets(); openSheet('#histSheet'); renderHist(); }
+  function renderHist() {
+    const n = now();
+    const all = state.tasks.filter((t) => t.done && !t.deleted);
+    const monthStart = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+    const weekStart = C.startOfDay(C.addDays(n, -((n.getDay() + 6) % 7))).getTime();
+    $('#hStats').textContent = all.length
+      ? `${all.length} mission${all.length > 1 ? 's' : ''} terminée${all.length > 1 ? 's' : ''} · ${all.filter((t) => (t.doneAt || 0) >= monthStart).length} ce mois-ci · ${all.filter((t) => (t.doneAt || 0) >= weekStart).length} cette semaine`
+      : 'Rien de terminé pour l\'instant.';
+    const used = new Set(all.map((t) => t.domainId || 'autre'));
+    const doms = state.profile.domains.filter((d) => used.has(d.id));
+    $('#hDoms').innerHTML = doms.length > 1 ? [`<button class="chip ${histDom ? '' : 'on'}" data-hdom="">Tout</button>`, ...doms.map((d) => `<button class="chip ${histDom === d.id ? 'on' : ''}" data-hdom="${esc(d.id)}">${esc(d.name)}</button>`)].join('') : '';
+    const { groups } = C.historyGroups(state.tasks, { q: $('#hSearch').value, domainId: histDom });
+    $('#hList').innerHTML = groups.length ? groups.map((g) => `<h3 class="h-month">${esc(g.label)} <small>${g.items.length}</small></h3><ul class="h-items">${g.items.map((t) => {
+      const pr = C.stepProgress(t); const dom = C.getDomain(t, state.profile);
+      const when = t.doneAt ? C.fmtDay(C.ymd(new Date(t.doneAt)), true) : '';
+      return `<li><button class="h-item" data-hist="${esc(t.id)}"><span class="h-t">${esc(t.title)}</span><span class="muted small">${esc(when)} · <span class="pill dom" style="--dc:${esc(dom.color)}">${esc(dom.name)}</span>${pr ? ` · ☑ ${pr.done}/${pr.total}` : ''}${t.detail || (t.links && t.links.length) ? ' · 📝' : ''}</span></button></li>`;
+    }).join('')}</ul>`).join('') : `<p class="muted">${$('#hSearch').value || histDom ? 'Aucun résultat.' : ''}</p>`;
+  }
+  function bindHist() {
+    $('#openHist').addEventListener('click', openHist);
+    $('#hSearch').addEventListener('input', renderHist);
+    $('#hDoms').addEventListener('click', (e) => { const b = e.target.closest('[data-hdom]'); if (!b) return; histDom = b.dataset.hdom; renderHist(); });
+    $('#hList').addEventListener('click', (e) => { const b = e.target.closest('[data-hist]'); if (b) openMission(b.dataset.hist, 'hist'); });
   }
 
   // ---------- Démarrage ----------

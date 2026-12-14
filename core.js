@@ -908,6 +908,54 @@
   }
   function missionTemplate(text, profile) { const m = findTemplate(text, profile); return m ? m.steps.slice() : []; }
   const missionMinutes = (text, profile) => { const m = findTemplate(text, profile); return m ? m.min || null : null; };
+  // ---------- « Développer avec Gemini » : la consigne et la lecture prudente de la réponse ----------
+  function aiDevelopPrompt(t, profile, now) {
+    const dom = getDomain(t, profile);
+    const tpl = findTemplate(t.title + ' ' + (t.raw || ''), profile);
+    return `Tu aides une personne à préparer une mission pour qu'elle n'ait plus à y réfléchir. Nous sommes le ${ymd(now || new Date())}.
+Mission : « ${t.title} »
+Domaine : ${dom.name}${t.due ? `\nÉchéance : ${t.due}${t.time ? ' à ' + t.time : ''}` : ''}${t.person ? `\nPersonne concernée : ${t.person}` : ''}
+Ce qu'elle a déjà écrit :
+${t.detail ? t.detail.slice(0, 3000) : '(rien)'}
+${t.steps && t.steps.length ? 'Étapes actuelles :\n' + t.steps.map((x) => '- ' + x.text).join('\n') : tpl ? 'Sa façon habituelle de faire ce genre de mission :\n' + tpl.steps.map((x) => '- ' + x).join('\n') : ''}
+
+Réponds UNIQUEMENT avec ce JSON :
+{"detail": "texte en français, 1200 caractères maximum, mis en forme avec des lignes « # Titre » et « - liste » : # Objectif (le résultat attendu, en une ou deux phrases), # À vérifier (les informations qui manquent pour bien faire : consignes, format, destinataire…), # Points d'attention (pièges fréquents pour ce genre de mission)",
+ "steps": ["5 à 8 étapes concrètes, chacune commence par un verbe, 90 caractères maximum, dans l'ordre"]}
+Règles : n'invente AUCUN fait (pas de consigne, de date, de nom, de chiffre, de lien) qui ne figure pas ci-dessus ; si une information manque, mets-la dans « À vérifier ». Reste générique et utile, sans blabla.`;
+  }
+  // Ce que l'IA propose ne remplace jamais ce que tu as déjà fait : détail ajouté à la suite, étapes seulement si aucune n'est cochée
+  function applyAiDevelop(t, out) {
+    if (!out || typeof out !== 'object') return null;
+    const detailIn = typeof out.detail === 'string' ? out.detail.replace(/\r/g, '').trim().slice(0, 2000) : '';
+    const stepsIn = Array.isArray(out.steps) ? out.steps.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().replace(/^[-*•\d.)\s]+/, '').slice(0, 120)).filter(Boolean).slice(0, 10) : [];
+    if (!detailIn && !stepsIn.length) return null;
+    const patch = {};
+    if (detailIn) {
+      const block = detailIn + '\n\n(Proposé par l\'IA Gemini : à vérifier.)';
+      patch.detail = (t.detail ? t.detail + '\n\n---\n' + block : block).slice(0, 20000);
+    }
+    const started = (t.steps || []).some((x) => x.done);
+    if (stepsIn.length && !started) patch.steps = makeSteps(stepsIn);
+    return patch;
+  }
+  // ---------- Historique des missions terminées ----------
+  const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  function historyGroups(tasks, opts) {
+    opts = opts || {};
+    const q = norm(opts.q || '');
+    const done = tasks.filter((t) => t.done && !t.deleted && (!opts.domainId || (t.domainId || 'autre') === opts.domainId) && (!q || searchText(t).includes(q)))
+      .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    const groups = [];
+    for (const t of done) {
+      const d = new Date(t.doneAt || t.updatedAt || 0);
+      const key = t.doneAt ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'inconnu';
+      let g = groups[groups.length - 1];
+      if (!g || g.key !== key) { g = { key, label: t.doneAt ? `${MONTHS_FR[d.getMonth()].replace(/^./, (c) => c.toUpperCase())} ${d.getFullYear()}` : 'Date inconnue', items: [] }; groups.push(g); }
+      g.items.push(t);
+    }
+    return { groups, total: done.length };
+  }
   // Un modèle venant de l'extérieur (synchro, import) : filtré et borné
   function sanitizeTemplate(m) {
     if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
@@ -1251,7 +1299,7 @@
 
   const Core = {
     parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
-    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, missionTemplate, templatesFor, findTemplate, sanitizeTemplate, BUILTIN_TEMPLATES, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, startOfDay, missionTemplate, aiDevelopPrompt, applyAiDevelop, historyGroups, templatesFor, findTemplate, sanitizeTemplate, BUILTIN_TEMPLATES, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, timeRange, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,

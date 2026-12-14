@@ -424,3 +424,16 @@ span.m-box { border: 0; color: var(--text); font-size: 1.05rem; }
 .tpl-row label input:not([type=number]), .tpl-row textarea { display: block; width: 100%; margin-top: 3px; font: inherit; color: var(--text); }
 .tpl-row label.inline input { width: 5.5em; display: inline-block; }
 .tpl-row .row { margin-top: 10px; }
+
+/* ---------- Session 8 : historique, Gemini ---------- */
+.sheet.hist { max-height: 92vh; overflow-y: auto; }
+.sheet.hist .search { width: 100%; margin: 6px 0; }
+.h-doms { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.h-doms .chip { flex: 0 0 auto; white-space: nowrap; }
+.h-month { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 4px; display: flex; justify-content: space-between; }
+.h-items { list-style: none; margin: 0; padding: 0; }
+.h-item { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 9px 2px; color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.h-item:hover, .h-item:focus-visible { background: var(--surface-2); }
+.h-t { overflow-wrap: anywhere; }
+.m-sec h3 .row.tight { gap: 4px; }
+.md hr { border: 0; border-top: 1px dashed var(--line); margin: .9em 0; }
