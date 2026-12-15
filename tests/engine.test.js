@@ -423,5 +423,41 @@ check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache',
   check('historique : filtre par domaine', C.historyGroups(tasks, { domainId: 'etudes' }).groups.flatMap((g) => g.items.map((x) => x.id)), ['a', 'c']);
 }
 
+// 27. Bilan de la semaine et boîte de réception (session 9)
+{
+  const N = new Date(2026, 11, 14, 9, 0); // lundi
+  const day = (dd) => new Date(2026, 11, dd, 12).getTime();
+  const tasks = [
+    { id: 'f1', title: 'Dossier PAC', done: true, doneAt: day(12), domainId: 'etudes', durationMin: 120, createdAt: 1 },
+    { id: 'f2', title: 'Ranger', done: true, doneAt: day(1), domainId: 'perso', createdAt: 1 },
+    { id: 'r1', title: 'Rendre le rapport', due: '2026-12-11', domainId: 'etudes', durationMin: 60, createdAt: 1 },
+    { id: 'r2', title: 'Appeler maman', snoozes: 3, createdAt: 1 },
+    { id: 'w1', title: 'Devis', waitingFor: { who: 'Karim', since: '2026-12-10', followUp: null }, createdAt: 1 },
+    { id: 'h1', title: 'Mémoire', due: '2026-12-17', durationMin: 300, createdAt: 1 },
+    { id: 'h2', title: 'Diaporama', due: '2026-12-17', durationMin: 150, createdAt: 1 },
+    { id: 'p1', title: 'Stage', kind: 'periode', start: '2026-12-16', due: '2026-12-18', createdAt: 1 },
+  ].map((t) => C.sanitizeTask(t));
+  const r = C.weekReview(tasks, null, N);
+  check('bilan : fait sur 7 jours seulement', r.done.map((t) => t.id), ['f1']);
+  check('bilan : a glissé (en retard, reporté 2 fois et plus)', r.slipped.map((t) => t.id).sort(), ['r1', 'r2']);
+  check('bilan : en attente, relance due', [r.waiting[0].task.id, r.waiting[0].followUp, r.waiting[0].due], ['w1', '2026-12-13', true]);
+  const jeu = r.days.find((d) => d.date === '2026-12-17');
+  check('bilan : jour chargé repéré (7 h 30 > 6 h)', [jeu.load, jeu.heavy, jeu.periods.map((p) => p.id)], [450, true, ['p1']]);
+  ok('bilan : phrase de synthèse', /1 tâche faite en 7 jours, surtout en Études · 2 choses ont glissé · jeu\. et? ?.*chargé/.test(r.summary) || /jeu\. sera chargé/.test(r.summary));
+  const txt = C.reviewText(r);
+  ok('bilan : texte à copier complet', txt.includes('Fait :\n- Dossier PAC') && txt.includes('Appeler maman (reportée 3 fois)') && txt.includes('Devis : Karim') && /jeu\. 17 déc\. \(chargé\) : Stage, Mémoire, Diaporama/.test(txt));
+  // Boîte de réception
+  const lines = C.inboxLines([
+    { number: 7, title: '  Faire le diaporama pour vendredi ', body: '10 slides\r\nsur Zara' },
+    { number: 8, title: 'PR', pull_request: {} },
+    { number: 9, title: '   ' },
+    { number: '10', title: 'mauvais numéro' },
+    { number: 11, title: 'x'.repeat(500), body: 42 },
+  ]);
+  check('boîte : issues valides seulement', lines.map((l) => l.id), ['inbox-7', 'inbox-11']);
+  check('boîte : texte nettoyé et borné', [lines[0].title, lines[0].body, lines[1].title.length, lines[1].body], ['Faire le diaporama pour vendredi', '10 slides\nsur Zara', 300, '']);
+  check('boîte : réponse bizarre = rien', [C.inboxLines(null), C.inboxLines({ message: 'Bad credentials' })], [[], []]);
+}
+
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

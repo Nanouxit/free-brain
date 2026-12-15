@@ -1262,6 +1262,60 @@ Règles : n'invente AUCUN fait (pas de consigne, de date, de nom, de chiffre, de
     };
   }
 
+  // ---------- Bilan de la semaine : ce qui est fait, ce qui a glissé, ce qui arrive ----------
+  const weekKey = (d) => { const m = startOfDay(addDays(d, -((d.getDay() + 6) % 7))); return ymd(m); }; // lundi de la semaine
+  function weekReview(tasks, profile, now, capacity) {
+    now = now || new Date();
+    capacity = capacity || 360;
+    const st = weekStats(tasks, profile, now);
+    const since = now.getTime() - 7 * 86400000;
+    const imp = (t) => importance(t, profile);
+    const done = tasks.filter((t) => t.done && !t.deleted && (t.doneAt || 0) >= since).sort((a, b) => imp(b) - imp(a));
+    const live = tasks.filter((t) => !t.done && !t.deleted && !isPeriod(t));
+    // A glissé : en retard, ou reporté au moins 2 fois
+    const slipped = live.filter((t) => { const d = daysLeft(t, now); return (d !== null && d < 0 && !notStarted(t, now)) || (t.snoozes || 0) >= 2; })
+      .sort((a, b) => (daysLeft(a, now) ?? 99) - (daysLeft(b, now) ?? 99));
+    const waiting = live.filter((t) => t.waitingFor).map((t) => ({ task: t, followUp: followUpDate(t), due: !isWaiting(t, now) }));
+    // Ce qui arrive : les 7 prochains jours, avec la charge prévue
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const key = ymd(addDays(now, i));
+      const items = live.filter((t) => t.due === key && !isWaiting(t, now));
+      const load = items.reduce((s, t) => s + (t.durationMin || 30), 0);
+      const periods = tasks.filter((t) => !t.deleted && isPeriod(t) && t.start && t.start <= key && t.due >= key);
+      if (items.length || periods.length) days.push({ date: key, items, load, heavy: load > capacity, periods });
+    }
+    const top = done[0] ? done[0].title : null;
+    const bits = [];
+    bits.push(st.doneCount ? `${st.doneCount} tâche${st.doneCount > 1 ? 's' : ''} faite${st.doneCount > 1 ? 's' : ''} en 7 jours${st.byDomain[0] ? `, surtout en ${st.byDomain[0].name}` : ''}` : 'Aucune tâche cochée ces 7 derniers jours');
+    if (slipped.length) bits.push(`${slipped.length} chose${slipped.length > 1 ? 's ont' : ' a'} glissé`);
+    const heavy = days.filter((d) => d.heavy);
+    if (heavy.length) bits.push(`${heavy.map((d) => fmtDay(d.date, true).split(' ')[0]).join(' et ')} ${heavy.length > 1 ? 'seront chargés' : 'sera chargé'}`);
+    const dueNext = days.reduce((s, d) => s + d.items.length, 0);
+    if (dueNext) bits.push(`${dueNext} échéance${dueNext > 1 ? 's' : ''} dans les 7 jours`);
+    return { week: weekKey(now), stats: st, done, top, slipped, waiting, days, summary: bits.join(' · ') + '.' };
+  }
+  // Texte du bilan, à copier (pour un assistant, un carnet…)
+  function reviewText(r) {
+    const L = [`Bilan de la semaine (${fmtDay(r.week, true)})`, r.summary, ''];
+    if (r.done.length) L.push('Fait :', ...r.done.slice(0, 15).map((t) => `- ${t.title}`), '');
+    if (r.slipped.length) L.push('A glissé :', ...r.slipped.map((t) => `- ${t.title}${t.due ? ` (échéance ${fmtDay(t.due)})` : ''}${(t.snoozes || 0) >= 2 ? ` (reportée ${t.snoozes} fois)` : ''}`), '');
+    if (r.waiting.length) L.push('En attente :', ...r.waiting.map((w) => `- ${w.task.title} : ${w.task.waitingFor.who}, relance ${fmtDay(w.followUp)}`), '');
+    if (r.days.length) L.push('À venir :', ...r.days.map((d) => `- ${fmtDay(d.date, true)}${d.heavy ? ' (chargé)' : ''} : ${[...d.periods.map((p) => p.title), ...d.items.map((t) => t.title)].join(', ')}`));
+    return L.join('\n').trim();
+  }
+  // Boîte de réception (raccourci Siri, PC…) : les issues ouvertes du dépôt de synchro deviennent des tâches
+  function inboxLines(issues) {
+    if (!Array.isArray(issues)) return [];
+    return issues.filter((i) => i && typeof i === 'object' && !i.pull_request && Number.isInteger(i.number) && typeof i.title === 'string' && i.title.trim())
+      .slice(0, 30)
+      .map((i) => {
+        const title = i.title.replace(/\s+/g, ' ').trim().slice(0, 300);
+        const body = typeof i.body === 'string' ? i.body.replace(/\r/g, '').trim().slice(0, 4000) : '';
+        return { number: i.number, id: 'inbox-' + i.number, title, body };
+      });
+  }
+
   // ---------- Briefing vocal (texte à lire à voix haute) ----------
   function briefingText(tasks, profile, now) {
     now = now || new Date();
@@ -1299,7 +1353,7 @@ Règles : n'invente AUCUN fait (pas de consigne, de date, de nom, de chiffre, de
 
   const Core = {
     parseRange, isPeriod, notStarted, periodStatus, isActionable, deadlineInfo, agendaGroups, upcoming, allDeadlineEvents, periodToEvents, fmtDay, leadDays,
-    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, startOfDay, missionTemplate, aiDevelopPrompt, applyAiDevelop, historyGroups, templatesFor, findTemplate, sanitizeTemplate, BUILTIN_TEMPLATES, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
+    snoozeDate, suggestKeyword, weekStats, briefingText, sanitizeState, sanitizeTask, sanitizePlace, sanitizePlan, splitTitle, startOfDay, weekReview, reviewText, inboxLines, weekKey, missionTemplate, aiDevelopPrompt, applyAiDevelop, historyGroups, templatesFor, findTemplate, sanitizeTemplate, BUILTIN_TEMPLATES, makeSteps, followUpDate, isWaiting, searchText, stepProgress, encodeMission, decodeMission, missionDesc, withMission, reminderEvent, TITLE_MAX, cleanTitle, autoEnergy, needsDecision, levelOf, LEVELS,
     norm, splitDump, parseWhen, timeRange, parseDuration, detectDomain, analyze,
     urgency, importance, quadrant, score, explain, daysLeft, getDomain, fmtDur,
     nextAction, dayPlan, isFutureAppointment, URGENT_AT, parseRecurrence, nextOccurrence, hasDateCue, buildICS, taskToEvent, planToEvents, mergeStates,

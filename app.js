@@ -122,6 +122,7 @@
     const n = now();
     currentNextId = null;
     renderBackupBanner();
+    renderReviewBanner(n);
     renderUpcoming();
     const pool = active().filter((t) => !skipped.has(t.id));
     // La prochaine action = la 1re tâche du plan du jour qui convient à ton énergie ; sinon le meilleur score.
@@ -227,6 +228,7 @@
         <div class="kpi"><b>${st.overdue}</b><span>en retard</span></div>
       </div>
       ${st.byDomain.length ? st.byDomain.map((d) => `<div class="bar"><span class="lbl">${esc(d.name)} · ${d.count}</span><span class="track"><span class="fill" style="width:${Math.round((d.minutes / max) * 100)}%;background:${esc(d.color)}"></span></span></div>`).join('') : '<p class="muted">Coche tes premières tâches : ton bilan apparaîtra ici.</p>'}
+      <div class="row tight"><button class="btn ghost" data-open-review>🗓 Bilan complet de la semaine</button></div>
       ${st.doneCount ? `<p class="muted small">${st.importantDone} sur ${st.doneCount} étaient importantes ou urgentes.${st.overdue >= 3 ? ' Plusieurs tâches traînent : ouvre-les et utilise « Reporter » ou supprime ce qui n\'a plus de sens.' : ''}</p>` : ''}`;
   }
 
@@ -265,6 +267,7 @@
     $$('[data-size]').forEach((b) => b.classList.toggle('on', b.dataset.size === (local.textSize || 'normal')));
     renderPlaces();
     renderTemplates();
+    renderInboxStatus();
     $('#syncOwner').value = local.sync.owner || '';
     $('#syncRepo').value = local.sync.repo || '';
     $('#syncToken').value = local.sync.token || '';
@@ -715,6 +718,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (status) { status.className = 'status ok'; status.textContent = 'Synchronisé à ' + new Date().toLocaleTimeString('fr-FR'); }
       if (manual) toast('Synchronisé');
       render();
+      pullInbox().catch(() => {});
     } catch (e) {
       setDot('err', 'Erreur de synchro : ' + e.message);
       if (status) { status.className = 'status err'; status.textContent = 'Erreur : ' + e.message; }
@@ -754,6 +758,8 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     bindMission();
     bindTemplates();
     bindHist();
+    bindReview();
+    bindInbox();
     $('#allToCal').addEventListener('click', allToCalendar);
 
     // Clics délégués sur les tâches
@@ -936,6 +942,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); scheduleSync(); } });
     window.addEventListener('online', () => scheduleSync());
     setInterval(() => { if (document.visibilityState === 'visible' && currentView !== 'settings') render(); }, 5 * 60000);
+    setInterval(() => { if (document.visibilityState === 'visible') scheduleSync(); }, 10 * 60000); // relève la boîte de réception (Siri)
   }
 
   // Les périodes terminées depuis plus de 2 jours sont rangées toutes seules dans « Fait »
@@ -1552,6 +1559,141 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $('#hList').addEventListener('click', (e) => { const b = e.target.closest('[data-hist]'); if (b) openMission(b.dataset.hist, 'hist'); });
   }
 
+  // ---------- Bilan de la semaine ----------
+  const reviewKey = (n) => C.ymd(n.getDay() === 1 ? C.addDays(n, -1) : n);
+  function renderReviewBanner(n) {
+    const el = $('#reviewBanner');
+    const when = (n.getDay() === 0 && n.getHours() >= 17) || n.getDay() === 1;
+    const r = when && local.reviewSeen !== reviewKey(n) ? C.weekReview(state.tasks, state.profile, n) : null;
+    if (!r || (!r.done.length && !r.slipped.length && !r.days.length)) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `<span>🗓 <b>Ton bilan de la semaine est prêt</b> <small>2 min</small></span><span class="row tight"><button class="btn primary small" data-open-review>Voir</button><button class="icon-btn small" data-review-skip aria-label="Plus tard">✕</button></span>`;
+  }
+  let lastReview = null;
+  function openReview() {
+    const n = now();
+    local.reviewSeen = reviewKey(n); saveLocal();
+    closeSheets(); openSheet('#reviewSheet'); renderReview();
+  }
+  function renderReview() {
+    const n = now();
+    const r = lastReview = C.weekReview(state.tasks, state.profile, n);
+    const st = r.stats;
+    const max = Math.max(1, ...st.byDomain.map((d) => d.minutes));
+    const parts = [`<p class="rv-summary">${esc(r.summary)}</p>`];
+    parts.push(`<section class="m-sec"><h3>✅ Fait <span class="muted">${st.doneCount} · ${esc(st.doneMinutes ? C.fmtDur(st.doneMinutes) : '0')}</span></h3>
+      ${st.byDomain.map((d) => `<div class="bar"><span class="lbl">${esc(d.name)} · ${d.count}</span><span class="track"><span class="fill" style="width:${Math.round((d.minutes / max) * 100)}%;background:${esc(d.color)}"></span></span></div>`).join('')}
+      ${r.done.length ? `<ul class="rv-list">${r.done.slice(0, 6).map((t) => `<li>✓ ${esc(t.title)}</li>`).join('')}${r.done.length > 6 ? `<li class="muted">… et ${r.done.length - 6} autre${r.done.length - 6 > 1 ? 's' : ''}</li>` : ''}</ul>` : '<p class="muted small">Rien de coché cette semaine : ce n\'est pas grave, on repart de là où tu es.</p>'}
+    </section>`);
+    if (r.slipped.length) parts.push(`<section class="m-sec"><h3>⚠️ A glissé <span class="muted">${r.slipped.length}</span></h3>
+      <p class="muted small">Pour chacune, décide en un geste : la caser, ou la lâcher.</p>
+      <ul class="rv-slip">${r.slipped.map((t) => `<li><div><b data-edit="${esc(t.id)}">${esc(t.title)}</b><span class="muted small">${t.due && C.daysLeft(t, n) < 0 ? ` · échéance dépassée (${esc(C.fmtDay(t.due))})` : ''}${(t.snoozes || 0) >= 2 ? ` · reportée ${t.snoozes} fois` : ''}</span></div>
+        <div class="row tight"><button class="btn ghost small" data-rv="demain" data-id="${esc(t.id)}">Demain</button><button class="btn ghost small" data-rv="semaine" data-id="${esc(t.id)}">Lundi pro</button><button class="btn ghost small danger" data-rv="lacher" data-id="${esc(t.id)}">Lâcher</button></div></li>`).join('')}</ul>
+    </section>`);
+    if (r.waiting.length) parts.push(`<section class="m-sec"><h3>⏳ En attente <span class="muted">${r.waiting.length}</span></h3><ul class="rv-list">${r.waiting.map((w) => `<li><span data-edit="${esc(w.task.id)}">${esc(w.task.title)}</span> <span class="muted small">· ${esc(w.task.waitingFor.who)} · ${w.due ? '<b>à relancer maintenant</b>' : `relance ${esc(C.fmtDay(w.followUp))}`}</span></li>`).join('')}</ul></section>`);
+    parts.push(`<section class="m-sec"><h3>📅 Les 7 prochains jours</h3>${r.days.length ? `<ul class="rv-days">${r.days.map((d) => `<li class="${d.heavy ? 'heavy' : ''}"><b>${esc(C.fmtDay(d.date, true))}</b>${d.heavy ? ` <span class="tag">chargé · ${esc(C.fmtDur(d.load))}</span>` : ''}<div class="muted small">${[...d.periods.map((p) => '📅 ' + esc(p.title)), ...d.items.map((t) => `<span data-edit="${esc(t.id)}">${esc(t.title)}</span>`)].join(' · ')}</div></li>`).join('')}</ul>${r.days.some((d) => d.heavy) ? '<p class="muted small">Un jour chargé ? Avance une tâche aujourd\'hui ou demain, ou utilise « Organiser ma journée » la veille.</p>' : ''}` : '<p class="muted small">Aucune échéance dans les 7 jours.</p>'}</section>`);
+    $('#rvBody').innerHTML = parts.join('');
+  }
+  function bindReview() {
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-open-review]')) { openReview(); return; }
+      if (e.target.closest('[data-review-skip]')) { local.reviewSeen = reviewKey(now()); saveLocal(); renderNow(); toast('Bilan rangé : il reste dans Agenda › Tes 7 derniers jours'); }
+    });
+    $('#rvBody').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rv]');
+      if (b) {
+        const id = b.dataset.id, act = b.dataset.rv;
+        if (act === 'lacher') deleteTask(id); else snoozeTask(id, act === 'demain' ? 'demain' : 'semaine');
+        openSheet('#reviewSheet'); renderReview();
+        return;
+      }
+      const ed = e.target.closest('[data-edit]');
+      if (ed) openMission(ed.dataset.edit);
+    });
+    $('#rvCopy').addEventListener('click', async () => {
+      const txt = C.reviewText(lastReview || C.weekReview(state.tasks, state.profile, now()));
+      try { await navigator.clipboard.writeText(txt); toast('Bilan copié : colle-le où tu veux'); }
+      catch (err) { prompt('Copie le bilan :', txt); }
+    });
+    $('#rvPlan').addEventListener('click', () => openPlanner(C.ymd(C.addDays(now(), 1))));
+  }
+
+  // ---------- Boîte de réception : raccourci Siri, partage, autre appareil ----------
+  async function ghApi(path, method, body) {
+    const { owner, repo, token } = local.sync;
+    return fetch(`https://api.github.com/repos/${encodeURIComponent(owner.trim())}/${encodeURIComponent(repo.trim())}/${path}`, {
+      method: method || 'GET', cache: 'no-store',
+      headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+  let inboxBusy = false;
+  async function pullInbox(manual) {
+    if (!syncReady() || inboxBusy || !navigator.onLine) return 0;
+    inboxBusy = true;
+    try {
+      const res = await ghApi('issues?state=open&per_page=30&sort=created&direction=asc');
+      if (res.status === 401 || res.status === 403 || res.status === 404) { local.inboxState = 'droits'; saveLocal(); renderInboxStatus(); return 0; }
+      if (!res.ok) throw new Error('GitHub ' + res.status);
+      const lines = C.inboxLines(await res.json());
+      local.inboxState = 'ok';
+      const seen = new Set(local.inboxSeen || []);
+      const n = now();
+      const added = [];
+      for (const l of lines) {
+        if (!seen.has(l.number) && !byId(l.id)) {
+          const t = C.analyze(l.title, state.profile, n);
+          t.id = l.id; // même identifiant sur tous les appareils : jamais de doublon
+          if (l.body) t.detail = (t.detail ? t.detail + '\n\n' : '') + l.body;
+          state.tasks.push(t); added.push(t);
+        }
+        seen.add(l.number);
+      }
+      local.inboxSeen = [...seen].slice(-300); saveLocal();
+      if (added.length) { save(); render(); toast(`📥 ${added.length} ajout${added.length > 1 ? 's' : ''} rangé${added.length > 1 ? 's' : ''} depuis Siri : ${added.map((t) => t.title).slice(0, 2).join(', ')}${added.length > 2 ? '…' : ''}`); }
+      // On ferme les issues traitées (si ça échoue, l'identifiant évite tout doublon)
+      for (const l of lines) await ghApi(`issues/${l.number}`, 'PATCH', { state: 'closed', state_reason: 'completed' }).catch(() => {});
+      renderInboxStatus();
+      return added.length;
+    } catch (e) {
+      local.inboxState = 'erreur'; renderInboxStatus();
+      if (manual) toast('Boîte de réception : ' + e.message);
+      return 0;
+    } finally { inboxBusy = false; }
+  }
+  function renderInboxStatus() {
+    const el = $('#inboxStatus'); if (!el) return;
+    const { owner, repo } = local.sync;
+    $('#inboxUrl').textContent = `https://api.github.com/repos/${(owner || 'TON-PSEUDO').trim()}/${(repo || 'TON-DEPOT').trim()}/issues`;
+    if (!syncReady()) { el.className = 'status'; el.textContent = 'Active d\'abord la synchronisation ci-dessus.'; return; }
+    el.className = 'status ' + (local.inboxState === 'ok' ? 'ok' : local.inboxState ? 'err' : '');
+    el.textContent = local.inboxState === 'ok' ? 'Boîte de réception active ✓' : local.inboxState === 'droits' ? 'Ton jeton n\'a pas encore le droit « Issues : Read and write » (étape 1 du guide).' : local.inboxState === 'erreur' ? 'Boîte de réception injoignable pour l\'instant.' : 'Pas encore vérifiée : touche « Tester ».';
+  }
+  function bindInbox() {
+    $('#copyInboxUrl').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#inboxUrl').textContent); toast('Adresse copiée'); } catch (e) { prompt('Copie l\'adresse :', $('#inboxUrl').textContent); } });
+    $('#inboxTest').addEventListener('click', async () => {
+      if (!syncReady()) { toast('Active d\'abord la synchronisation'); return; }
+      try {
+        const res = await ghApi('issues', 'POST', { title: 'Tester la boîte de réception Cerveau Libre', body: 'Ajout de test : tu peux cocher ou supprimer cette tâche.' });
+        if (res.status === 401 || res.status === 403 || res.status === 404) { local.inboxState = 'droits'; saveLocal(); renderInboxStatus(); toast('Il manque le droit « Issues » au jeton (étape 1)'); return; }
+        if (!res.ok) throw new Error('GitHub ' + res.status);
+        const nb = await pullInbox(true);
+        toast(nb ? 'Ça marche ✓ : la tâche de test vient d\'arriver' : 'Envoyé ; elle arrivera à la prochaine synchro');
+      } catch (e) { toast('Test impossible : ' + e.message); }
+    });
+    ['syncOwner', 'syncRepo'].forEach((id) => $('#' + id).addEventListener('input', () => setTimeout(renderInboxStatus, 0)));
+    renderInboxStatus();
+  }
+  function openFromQuery() {
+    const q = new URLSearchParams(location.search);
+    if (![...q.keys()].some((k) => ['ajout', 'titre', 'texte', 'lien'].includes(k))) return;
+    const parts = ['ajout', 'titre', 'texte', 'lien'].map((k) => (q.get(k) || '').trim()).filter(Boolean);
+    const uniq = parts.filter((p, i) => parts.indexOf(p) === i).join(' ').slice(0, 2000);
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* rien */ }
+    $('#fab').click();
+    if (uniq) { const ta = $('#dumpText'); ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n' : '') + uniq; ta.focus(); }
+  }
+
   // ---------- Démarrage ----------
   archivePeriods();
   bind();
@@ -1560,7 +1702,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   if (local.focus) openFocus();
   if (syncReady()) syncNow(); else setDot('', 'Synchronisation désactivée');
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  // Raccourci "?ajout" (ex. raccourci iOS ou épinglage) : ouvre directement la saisie
-  if (/[?&]ajout\b/.test(location.search)) $('#fab').click();
+  // « ?ajout » (raccourci, épinglage) et partage vers l'appli (PC, Android) : ouvre la saisie, déjà remplie
+  openFromQuery();
   openFromLink();
 })();

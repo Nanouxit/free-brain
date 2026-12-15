@@ -1,6 +1,6 @@
 # Tests dans un vrai navigateur
 
-Ces scénarios pilotent l'app dans Chromium : saisie, échéances et périodes (`echeances.py`), organiser ma journée (`organiser.py`), fiche mission (`fiche.py`), Gemini et historique (`historique-ia.py`, réponses simulées), Focus, reporter, À trancher, IA simulée, pentest (fichiers piégés, synchro piégée, textes géants, 1 000 tâches).
+Ces scénarios pilotent l'app dans Chromium : saisie, échéances et périodes (`echeances.py`), organiser ma journée (`organiser.py`), fiche mission (`fiche.py`), Gemini et historique (`historique-ia.py`, réponses simulées), bilan et boîte de réception (`bilan-boite.py`, GitHub simulé), Focus, reporter, À trancher, IA simulée, pentest (fichiers piégés, synchro piégée, textes géants, 1 000 tâches).
 
 ```bash
 pip install playwright && python -m playwright install chromium

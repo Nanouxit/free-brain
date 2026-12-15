@@ -34,6 +34,7 @@
     <!-- MAINTENANT -->
     <section id="view-now" class="view active">
       <div class="banner" id="backupBanner" hidden></div>
+      <div class="review-banner" id="reviewBanner" hidden></div>
       <div class="next-card" id="nextCard"></div>
       <div class="route-card" id="routeCard" hidden></div>
 
@@ -148,6 +149,26 @@
           <button class="btn ghost" id="syncOff">Désactiver</button>
         </div>
         <p class="status" id="syncStatus"></p>
+      </div>
+
+      <div class="card" id="inboxCard">
+        <h2>Ajout rapide depuis l'iPhone (Siri) <span class="tag">avec la synchro</span></h2>
+        <p class="muted">« Dis Siri, Cerveau Libre », tu dictes, c'est rangé. Le raccourci dépose ta phrase dans la boîte de réception de ton dépôt privé ; l'appli la trie à sa prochaine synchro (ouverture, ou toutes les quelques minutes).</p>
+        <p class="status" id="inboxStatus"></p>
+        <details class="guide">
+          <summary><b>Installer le raccourci (5 min, une seule fois)</b></summary>
+          <ol>
+            <li>Sur GitHub, ouvre ton jeton (Settings › Developer settings › Fine-grained tokens) et ajoute la permission <b>Issues : Read and write</b> sur ton dépôt de données. Garde Contents : Read and write.</li>
+            <li>Sur l'iPhone, ouvre l'app <b>Raccourcis</b> › <b>+</b> › renomme-le <b>Cerveau Libre</b>.</li>
+            <li>Ajoute l'action <b>Demander une saisie</b> (type : Texte, question : « Quoi ? »).</li>
+            <li>Ajoute l'action <b>Obtenir le contenu de l'URL</b> avec l'adresse :<br><code id="inboxUrl">https://api.github.com/repos/…/…/issues</code> <button class="btn ghost small" id="copyInboxUrl">Copier</button><br>
+              Touche la flèche › <b>Méthode</b> : POST › <b>En-têtes</b> : <code>Authorization</code> = <code>Bearer</code> suivi d'un espace et de ton jeton ; <code>Accept</code> = <code>application/vnd.github+json</code> › <b>Corps de requête</b> : JSON, ajoute un champ texte <code>title</code> = <i>Saisie fournie</i>.</li>
+            <li>Ajoute <b>Afficher une notification</b> : « Rangé ✓ ».</li>
+            <li>Dis « Dis Siri, Cerveau Libre ». Pour l'avoir aussi dans le menu Partager : réglages du raccourci › <b>Afficher dans la feuille de partage</b>, et remplace « Saisie fournie » par « Entrée du raccourci ».</li>
+          </ol>
+          <p class="muted small">Le jeton reste dans ton iPhone (raccourci) et dans cette appli, jamais ailleurs. Une phrase comme « Faire le diaporama pour vendredi : 10 slides » donne un titre court et un détail, comme dans l'appli.</p>
+        </details>
+        <div class="row"><button class="btn ghost" id="inboxTest">Tester la boîte de réception</button></div>
       </div>
 
       <div class="card">
@@ -279,6 +300,21 @@
       <input id="hSearch" class="search" type="search" placeholder="Rechercher dans les missions terminées…" autocomplete="off">
       <div class="h-doms" id="hDoms" role="group" aria-label="Domaine"></div>
       <div id="hList"></div>
+    </div>
+  </div>
+
+  <!-- Bilan de la semaine -->
+  <div class="sheet-backdrop" id="reviewSheet" hidden>
+    <div class="sheet review" role="dialog" aria-modal="true" aria-labelledby="rvTitle">
+      <div class="sheet-head">
+        <h2 id="rvTitle">🗓 Bilan de la semaine</h2>
+        <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      </div>
+      <div id="rvBody"></div>
+      <div class="row tight rv-actions">
+        <button class="btn ghost" id="rvCopy">📋 Copier le bilan</button>
+        <button class="btn primary" id="rvPlan">🧭 Organiser demain</button>
+      </div>
     </div>
   </div>
 

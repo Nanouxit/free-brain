@@ -216,11 +216,11 @@ textarea { resize: vertical; min-height: 160px; }
 .stats .kpi { background: var(--surface-2); border-radius: 12px; padding: 10px; text-align: center; }
 .stats .kpi b { display: block; font-size: 1.35rem; }
 .stats .kpi span { font-size: .75rem; color: var(--muted); }
-.stats .bar { display: flex; align-items: center; gap: 8px; font-size: .82rem; margin-top: 6px; }
-.stats .bar .lbl { width: 42%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.stats .bar .track { flex: 1; height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
-.stats .bar .track { display: block; }
-.stats .bar .fill { display: block; height: 100%; border-radius: 99px; }
+.stats .bar, .review .bar { display: flex; align-items: center; gap: 8px; font-size: .82rem; margin-top: 6px; }
+.stats .bar .lbl, .review .bar .lbl { width: 42%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.stats .bar .track, .review .bar .track { flex: 1; height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.stats .bar .track, .review .bar .track { display: block; }
+.stats .bar .fill, .review .bar .fill { display: block; height: 100%; border-radius: 99px; }
 .focus-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .focus-overlay[hidden] { display: none; }
 .focus-box { max-width: 460px; width: 100%; text-align: center; }
@@ -437,3 +437,27 @@ span.m-box { border: 0; color: var(--text); font-size: 1.05rem; }
 .h-t { overflow-wrap: anywhere; }
 .m-sec h3 .row.tight { gap: 4px; }
 .md hr { border: 0; border-top: 1px dashed var(--line); margin: .9em 0; }
+
+/* ---------- Session 9 : bilan de la semaine, boîte de réception ---------- */
+.review-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: rgba(62, 99, 221, .12); border-radius: var(--radius); padding: 10px 12px; margin: 4px 0 10px; font-size: .95rem; }
+.review-banner small { color: var(--muted); margin-left: 4px; }
+.sheet.review { max-height: 92vh; overflow-y: auto; }
+.rv-summary { font-size: 1.02rem; line-height: 1.45; margin: 4px 0 8px; }
+.rv-list { list-style: none; padding: 0; margin: 6px 0; }
+.rv-list li { padding: 3px 0; overflow-wrap: anywhere; }
+.rv-slip { list-style: none; padding: 0; margin: 0; }
+.rv-slip li { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rv-slip li:first-child { border-top: 0; }
+.rv-days { list-style: none; padding: 0; margin: 0; }
+.rv-days li { padding: 6px 0; border-top: 1px solid var(--line); }
+.rv-days li:first-child { border-top: 0; }
+.rv-days li.heavy b { color: var(--q1); }
+.rv-actions { position: sticky; bottom: calc(-1 * var(--safe-b)); background: var(--surface); padding: 10px 0 calc(6px + var(--safe-b)); border-top: 1px solid var(--line); margin-top: 8px; }
+.rv-actions .btn { flex: 1; }
+.btn.danger.small, .btn.ghost.danger { color: var(--q1); }
+[data-edit] { cursor: pointer; }
+.guide { margin: 6px 0; }
+.guide summary { cursor: pointer; padding: 4px 0; }
+.guide ol { padding-left: 1.2em; line-height: 1.55; font-size: .9rem; }
+.guide li { margin: 6px 0; }
+.guide code { background: var(--surface-2); border-radius: 5px; padding: 0 4px; font-size: .85em; overflow-wrap: anywhere; }

@@ -68,6 +68,10 @@ Facultatif. Les modèles se règlent dans l'appli (Réglages › Mes modèles d'
 - Un `id` identique à un modèle de l'appli (`note-synthese`, `oral-groupe`, `diaporama`, `oral`, `dossier`, `revisions`, `candidature`, `entretien`, `devis`, `admin`, `voyage`, `demenagement`) le **remplace** ; `"off": true` le masque.
 - Les modèles perso passent devant ceux de l'appli.
 
+## Boîte de réception (ajout sans toucher au fichier)
+
+Plus simple et sans risque de conflit : créer une **issue** dans le dépôt de données (titre = la phrase, corps facultatif = le détail). L'appli la transforme en tâche à sa prochaine synchro (titre court, détail, étapes), puis ferme l'issue. Exemple : `POST https://api.github.com/repos/PSEUDO/DEPOT/issues` avec `{"title": "Faire le diaporama pour vendredi", "body": "10 slides sur Zara"}`.
+
 ## Ce que l'appli fait toute seule
 
 - **Étapes proposées** pour les missions reconnues (note de synthèse, oral de groupe, diaporama, dossier, révisions, candidature, devis, démarche administrative, voyage, déménagement, et tes propres modèles) quand `steps` est absent : bouton « ✨ Proposer des étapes » dans la fiche, ou automatiquement à la saisie.

@@ -1,5 +1,14 @@
 # Historique des versions
 
+## Version 9 : bilan de la semaine et ajout rapide (Siri, partage)
+
+- **🗓 Bilan de la semaine** : une phrase de synthèse, ce qui est fait (par domaine), ce qui a glissé (en retard ou reporté au moins 2 fois) avec « Demain », « Lundi pro » ou « Lâcher » en un geste, qui tu attends (et qui relancer), les 7 prochains jours avec les **jours chargés** repérés (plus de 6 h prévues). Bandeau automatique le dimanche soir et le lundi ; toujours accessible depuis Agenda. « 📋 Copier le bilan » et « 🧭 Organiser demain ».
+- **📥 Boîte de réception (raccourci Siri)** : un raccourci iPhone (guide pas à pas dans Réglages, adresse pré-remplie, bouton « Tester ») dépose ta phrase comme une issue dans ton dépôt de données privé. À chaque synchro (ouverture de l'appli, puis toutes les 10 min), l'appli la range (titre court, détail, étapes) et ferme l'issue. Même tâche sur tous tes appareils, jamais de doublon. Il faut ajouter au jeton le droit « Issues : Read and write ».
+- **Partager vers l'appli** (PC avec Edge/Chrome, Android) : texte, lien ou titre partagés ouvrent la saisie déjà remplie ; `?ajout=texte` fait pareil (favori, raccourci). Sur iPhone, Apple ne le permet pas aux applis web : c'est le raccourci Siri qui prend le relais.
+- **Tests** : 260 tests du moteur ; 26 scénarios navigateur avec un GitHub simulé (import, fermeture, doublons, droits manquants, partage piégé).
+
+---
+
 ## Version 8 : « ✨ Développer avec Gemini » et historique des missions
 
 - **✨ Développer** (dans la fiche, si l'IA est activée) : Gemini rédige l'objectif, ce qu'il faut vérifier (consignes, format, destinataire…), les points d'attention et 5 à 8 étapes. Règle stricte : aucun fait inventé ; ce qui manque est listé « à vérifier ». Le détail est **ajouté à la suite** du tien, les étapes ne remplacent jamais des étapes déjà commencées, et tout s'annule en un toucher.
