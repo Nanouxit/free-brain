@@ -158,15 +158,15 @@
         <details class="guide">
           <summary><b>Installer le raccourci (5 min, une seule fois)</b></summary>
           <ol>
-            <li>Sur GitHub, ouvre ton jeton (Settings › Developer settings › Fine-grained tokens) et ajoute la permission <b>Issues : Read and write</b> sur ton dépôt de données. Garde Contents : Read and write.</li>
+            <li>Sur GitHub (Settings › Developer settings › Fine-grained tokens) :<br>a) ajoute à <b>ton jeton actuel</b> (celui de l'appli) la permission <b>Issues : Read and write</b>, pour que l'appli puisse relever la boîte ;<br>b) crée un <b>second jeton</b>, réservé au raccourci, avec <b>seulement</b> Issues : Read and write sur ton dépôt de données. Si ton iPhone était compromis, ce jeton ne pourrait que déposer des tâches, pas lire ni effacer tes données.</li>
             <li>Sur l'iPhone, ouvre l'app <b>Raccourcis</b> › <b>+</b> › renomme-le <b>Cerveau Libre</b>.</li>
             <li>Ajoute l'action <b>Demander une saisie</b> (type : Texte, question : « Quoi ? »).</li>
             <li>Ajoute l'action <b>Obtenir le contenu de l'URL</b> avec l'adresse :<br><code id="inboxUrl">https://api.github.com/repos/…/…/issues</code> <button class="btn ghost small" id="copyInboxUrl">Copier</button><br>
-              Touche la flèche › <b>Méthode</b> : POST › <b>En-têtes</b> : <code>Authorization</code> = <code>Bearer</code> suivi d'un espace et de ton jeton ; <code>Accept</code> = <code>application/vnd.github+json</code> › <b>Corps de requête</b> : JSON, ajoute un champ texte <code>title</code> = <i>Saisie fournie</i>.</li>
+              Touche la flèche › <b>Méthode</b> : POST › <b>En-têtes</b> : <code>Authorization</code> = <code>Bearer</code> suivi d'un espace et du <b>jeton du raccourci</b> (le second) ; <code>Accept</code> = <code>application/vnd.github+json</code> › <b>Corps de requête</b> : JSON, ajoute un champ texte <code>title</code> = <i>Saisie fournie</i>.</li>
             <li>Ajoute <b>Afficher une notification</b> : « Rangé ✓ ».</li>
             <li>Dis « Dis Siri, Cerveau Libre ». Pour l'avoir aussi dans le menu Partager : réglages du raccourci › <b>Afficher dans la feuille de partage</b>, et remplace « Saisie fournie » par « Entrée du raccourci ».</li>
           </ol>
-          <p class="muted small">Le jeton reste dans ton iPhone (raccourci) et dans cette appli, jamais ailleurs. Une phrase comme « Faire le diaporama pour vendredi : 10 slides » donne un titre court et un détail, comme dans l'appli.</p>
+          <p class="muted small">Chaque jeton reste sur ton appareil (raccourci, appli), jamais ailleurs. Une phrase comme « Faire le diaporama pour vendredi : 10 slides » donne un titre court et un détail, comme dans l'appli.</p>
         </details>
         <div class="row"><button class="btn ghost" id="inboxTest">Tester la boîte de réception</button></div>
       </div>

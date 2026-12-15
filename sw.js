@@ -1,5 +1,5 @@
 /* Cerveau Libre — fonctionne hors ligne. Incrémente VERSION à chaque mise à jour des fichiers. */
-const VERSION = 'cl-v13';
+const VERSION = 'cl-v14';
 const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'places-data.js', 'planner.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
