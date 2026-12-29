@@ -29,6 +29,7 @@ Gratuite, sans compte ni abonnement, elle fonctionne sur iPhone et sur PC, même
 ## Comment elle est construite
 
 - **Application web installable (PWA)** en HTML, CSS et JavaScript, **sans aucune dépendance ni serveur**. Elle est hébergée gratuitement sur GitHub Pages et les données restent sur l'appareil.
+- **Interface « Encre & Iris »** : un design system unique (couleurs, espacements sur 4 px, composants), thème clair/sombre automatique ou forcé, navigation au pouce sur téléphone et en haut sur PC. Charte complète dans [docs/design-system.md](docs/design-system.md).
 - **Moteur de tri en français** (`core.js`) : il comprend les dates, les heures, les durées, les répétitions et les domaines, et il est déterministe, donc il marche sans IA.
 - **Qualité et sécurité** : plus de 300 tests automatiques relancés par GitHub à chaque modification, des scénarios testés dans un vrai navigateur, un pentest (fichiers piégés, injections, textes géants) et une politique de sécurité du contenu (CSP).
 - **Conception** : Naël Younes (besoin, règles de tri, tests d'usage). Le code a été développé avec l'assistance de Claude (IA d'Anthropic), en itérations testées.
@@ -128,7 +129,7 @@ Les temps de trajet sont des **estimations hors ligne** (distance et vitesse moy
 - **Sauvegarde :** sans synchronisation, tes tâches ne vivent que dans le navigateur. Fais de temps en temps Réglages › *Exporter (.json)*.
 
 ## Mise à jour de l'app
-Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dans `sw.js` (par exemple `cl-v2`) pour que les appareils récupèrent la nouvelle version.
+Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dans `sw.js` (par exemple `cl-v16`). L'appli s'ouvre instantanément depuis le cache ; quand une nouvelle version est prête, une barre « Recharger » apparaît en bas.
 
 ## Fichiers du projet
 - `docs/format-taches.md` : le format d'une tâche, pour écrire directement dans le fichier de synchronisation (assistant, script…)
@@ -136,9 +137,13 @@ Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dan
 - `core.js` : le moteur de tri (dates en français, urgence, importance, quadrants, plan du jour, export calendrier)
 - `planner.js` : le planificateur « Organiser ma journée » (lieux, temps de trajet estimés, ordre logique, alternatives)
 - `places-data.js` : centres des communes d'Île-de-France, calculés à partir des contours IGN Admin Express (Licence ouverte Etalab, via gregoiredavid/france-geojson)
-- `app.js` : l'affichage, le stockage, la synchronisation et l'IA optionnelle
+- `ui.js` : les briques d'interface (notifications, fenêtres, squelettes, thème, markdown sûr)
+- `store.js` : le stockage local et l'index des tâches
+- `github.js` : le client GitHub de la synchronisation et de la boîte de réception, avec la validation des champs
+- `app.js` : l'état de l'appli, l'affichage des écrans, la synchronisation et l'IA optionnelle
+- `docs/design-system.md` : la charte graphique et l'architecture de l'interface
 - `sw.js`, `manifest.webmanifest`, `icons/` : l'installation comme app et le fonctionnement hors ligne
-- `tests/engine.test.js`, `tests/planner.test.js` : les tests du moteur et du planificateur ; `.github/workflows/tests.yml` les lance automatiquement ; `tests/navigateur/` : les scénarios dans un vrai navigateur
+- `tests/engine.test.js`, `tests/planner.test.js`, `tests/design.test.js` : les tests du moteur, du planificateur et du design (contrastes WCAG, grille) ; `.github/workflows/tests.yml` les lance automatiquement ; `tests/navigateur/` : les scénarios dans un vrai navigateur
 
 
 L'historique des versions est dans [CHANGELOG.md](CHANGELOG.md).

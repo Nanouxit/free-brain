@@ -1,5 +1,20 @@
 # Historique des versions
 
+## Version 10 : refonte complète de l'interface
+
+- **Nouvelle identité « Encre & Iris »** : une seule palette (iris pour l'action, rouge = urgent, ambre = bientôt, vert = fait), espacements sur une grille de 4 px, 4 rayons, 3 ombres. Thème **Auto / Clair / Sombre** dans Réglages › Apparence. Tous les textes atteignent le contraste WCAG AA dans les deux thèmes (vérifié par un test).
+- **Navigation au pouce** : sur téléphone, les onglets passent en bas avec des icônes ; sur PC, ils restent en haut et « Maintenant » s'affiche sur deux colonnes (ce que je fais | ce qui arrive). Réglages sur deux colonnes sur PC.
+- **Écran « Maintenant » allégé** : boutons du plan regroupés, aide de saisie repliée, échéances en bande défilante sur téléphone.
+- **Retours immédiats** : squelettes pendant le tri et le développement IA, boutons « occupé » (tri, synchro), notifications avec icône (succès, erreur, info), légère vibration en cochant, compteur en direct dans « Vide ta tête » (« 5 tâches détectées · 3 avec une date · 1 période »).
+- **États vides utiles** : chaque écran vide propose l'action suivante ; recherche sans résultat avec « Effacer la recherche ».
+- **Réglages plus sûrs** : pseudo, dépôt, jeton et clé vérifiés pendant la frappe ; espaces collés retirés ; plus de majuscule automatique de l'iPhone sur ces champs.
+- **Accessibilité** : lien « Aller au contenu », focus gardé dans les fenêtres et rendu au bouton d'origine, onglets annoncés, animations coupées si le téléphone le demande.
+- **Ouverture instantanée** : l'appli se charge depuis le cache ; une barre « Nouvelle version — Recharger » propose les mises à jour au lieu de les imposer.
+- **Code** : `app.js` découpé (`ui.js`, `store.js`, `github.js`), index des tâches par identifiant, recherche sans recalcul à chaque lettre, une seule feuille de style organisée en jetons / base / mise en page / composants / écrans / mouvement. Charte dans `docs/design-system.md`.
+- **Tests** : 57 tests du design (contrastes, grille), 30 nouveaux scénarios navigateur (navigation mobile et PC, thème, squelettes, validation, écran de 320 px sans débordement) ; toutes les suites existantes repassent.
+
+---
+
 ## Version 9 : bilan de la semaine et ajout rapide (Siri, partage)
 
 - **🗓 Bilan de la semaine** : une phrase de synthèse, ce qui est fait (par domaine), ce qui a glissé (en retard ou reporté au moins 2 fois) avec « Demain », « Lundi pro » ou « Lâcher » en un geste, qui tu attends (et qui relancer), les 7 prochains jours avec les **jours chargés** repérés (plus de 6 h prévues). Bandeau automatique le dimanche soir et le lundi ; toujours accessible depuis Agenda. « 📋 Copier le bilan » et « 🧭 Organiser demain ».

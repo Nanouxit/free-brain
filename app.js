@@ -2,19 +2,18 @@
  * synchronisation optionnelle via un fichier dans TON dépôt GitHub privé. */
 (function () {
   'use strict';
+  // Modules : Core (moteur), Planner (journée), UI (interface), Store (données de l'appareil), GitHub (synchro)
   const C = window.Core;
   const P = window.Planner;
-  const $ = (s, r) => (r || document).querySelector(s);
-  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { $, $$, esc } = window.UI;
+  const UI = window.UI;
 
   const clone = (o) => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 
-  // ---------- Stockage ----------
-  const KEY = 'cerveau-libre.v1';
-  const LKEY = 'cerveau-libre.local.v1'; // réglages propres à l'appareil (jetons), jamais synchronisés
-  function lsGet(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast("Impossible d'enregistrer sur cet appareil"); return false; } }
+  // ---------- Stockage (Store) ----------
+  const { KEY, LKEY } = window.Store;
+  const lsGet = window.Store.get;
+  function lsSet(k, v) { const ok = window.Store.set(k, v); if (!ok) toast("Impossible d'enregistrer sur cet appareil : espace plein ?"); return ok; }
 
   // Tout ce qui est relu est filtré (données abîmées ou piégées) : l'app démarre toujours
   let state = C.sanitizeState(lsGet(KEY, null));
@@ -30,6 +29,7 @@
     if (local.textSize === 'grand' || local.textSize === 'tresgrand') document.documentElement.classList.add('text-' + local.textSize);
   }
   applyTextSize();
+  UI.applyTheme(local.theme);
   // Temps raisonnable restant aujourd'hui (jusqu'à 22 h, 75 % du temps pour pauses et imprévus, 6 h maximum)
   function capacityNow(n) {
     const start = new Date(n); if (start.getHours() < 8) start.setHours(8, 0, 0, 0);
@@ -50,30 +50,12 @@
   const now = () => new Date();
   const active = () => state.tasks.filter((t) => !t.deleted && !t.done);
   const actionable = () => state.tasks.filter((t) => C.isActionable(t, new Date()));
-  const byId = (id) => state.tasks.find((t) => t.id === id);
+  const byId = window.Store.indexer(() => state.tasks); // index : plus de parcours de la liste à chaque appel
   function touch(t) { t.updatedAt = Date.now(); }
 
-  // ---------- Toast ----------
-  let toastTimer;
-  function toast(msg, undo, label) {
-    const el = $('#toast');
-    el.textContent = msg;
-    if (undo) {
-      const b = document.createElement('button');
-      b.className = 'toast-undo'; b.textContent = label || 'Annuler';
-      b.onclick = () => { undo(); el.classList.remove('show'); };
-      el.appendChild(b);
-    }
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2600);
-  }
-  const snapshot = (t) => JSON.parse(JSON.stringify(t));
-  // Annuler : remet la tâche exactement dans son état d'avant (y compris les champs ajoutés depuis)
-  function restore(t, before) {
-    Object.keys(t).forEach((k) => { if (!(k in before)) delete t[k]; });
-    Object.assign(t, before);
-  }
+  // ---------- Notifications et annuler ----------
+  const toast = UI.toast;
+  const { snapshot, restore } = window.Store;
 
   // ---------- Rendu d'une tâche ----------
   function dueChip(t, big) {
@@ -134,16 +116,17 @@
     if (!best) {
       const any = actionable().length;
       card.className = 'next-card empty';
+      card.style.removeProperty('--q');
       card.innerHTML = any
-        ? `<div class="eyebrow">Rien d'autre pour l'instant</div><div class="title">Tu as tout passé.</div><div class="actions" style="justify-content:center"><button class="btn" id="unskip">Revoir les tâches passées</button></div>`
-        : `<div class="eyebrow">Tête vide</div><div class="title">Rien à faire. Profite.</div><div class="why">Touche + pour vider ta tête quand quelque chose arrive.</div>`;
+        ? `<div class="empty-state"><div class="es-ico" aria-hidden="true">🙌</div><div class="eyebrow">Rien d'autre pour l'instant</div><div class="title">Tu as tout passé.</div><div class="row"><button class="btn" id="unskip">Revoir les tâches passées</button></div></div>`
+        : `<div class="empty-state"><div class="es-ico" aria-hidden="true">🌤️</div><div class="eyebrow">Tête vide</div><div class="title">Rien à faire. Profite.</div><p class="es-text">Quand quelque chose te passe par la tête, dépose-le ici : l'appli le trie, le date et te dit quand t'en occuper.</p><div class="row"><button class="btn primary lg" data-open-dump>＋ Vider ma tête</button></div></div>`;
     } else {
       const t = best.task;
       const Q = C.QUADRANTS[best.q];
       const partial = t.durationMin > local.avail ? ` — avance dessus ${C.fmtDur(local.avail)}` : '';
       card.className = 'next-card';
-      card.style.borderLeftColor = Q.color;
-      card.innerHTML = `${dueChip(t, true)}<div class="eyebrow" style="color:${Q.color}">Ta prochaine action · ${esc(Q.short)}</div>
+      card.style.setProperty('--q', Q.color);
+      card.innerHTML = `${dueChip(t, true)}<div class="eyebrow">Ta prochaine action · ${esc(Q.short)}</div>
         <div class="title" data-edit="${esc(t.id)}" title="Ouvrir la fiche">${esc(t.title)}${esc(partial)}</div>
         ${(() => { const pr = C.stepProgress(t); return pr && pr.next ? `<div class="next-step"><span>➡ <b>Étape ${pr.done + 1}/${pr.total} :</b> ${esc(pr.next.text)}</span><button class="btn ghost" data-step-next="${esc(t.id)}" title="Cocher cette étape">✓ Étape faite</button></div>` : ''; })()}
         ${t.waitingFor && !C.isWaiting(t, n) ? `<div class="next-step"><span>⏳ <b>Relance ${esc(t.waitingFor.who)}</b> : pas de nouvelles depuis le ${esc(C.fmtDay(t.waitingFor.since || C.ymd(new Date(t.createdAt || Date.now())), false))}</span></div>` : ''}
@@ -176,7 +159,7 @@
       : '6 tâches max · la plus dure d\'abord';
     const hasRoute = renderRoute(n);
     $('#plan').hidden = hasRoute;
-    $('#plan').innerHTML = plan.length ? plan.map((r) => taskHTML(r.task, { frog: r.frog })).join('') : '<li class="muted">Aucune tâche importante ou urgente. Bien joué.</li>';
+    $('#plan').innerHTML = plan.length ? plan.map((r) => taskHTML(r.task, { frog: r.frog })).join('') : emptyHTML('✨', 'Plan libre', state.tasks.some((t) => !t.done && !t.deleted) ? 'Rien d\'urgent ni d\'important aujourd\'hui. Bien joué.' : 'Ton plan du jour se remplira tout seul dès que tu auras déposé quelques tâches.');
     $('#planToCal').hidden = !plan.length || hasRoute;
 
     const planIds = new Set(plan.map((r) => r.task.id));
@@ -240,7 +223,8 @@
     const groups = C.agendaGroups(active().filter(match), state.profile, n);
     $('#allTasks').innerHTML = groups.length
       ? groups.map((g) => `<li class="group-h g-${esc(g.key)}"><span>${esc(g.label)}</span><small>${g.items.length}</small></li>${g.items.map((t) => taskHTML(t)).join('')}`).join('')
-      : `<li class="muted">${q ? 'Aucun résultat.' : 'Rien à venir. Touche + pour vider ta tête.'}</li>`;
+      : q ? emptyHTML('🔎', `Aucun résultat pour « ${$('#search').value.trim()} »`, 'La recherche porte sur les titres, les détails, les étapes et les personnes.', '<button class="btn sm" data-clear-search>Effacer la recherche</button>')
+        : emptyHTML('🗓️', 'Rien à venir', 'Tes échéances apparaîtront ici, rangées par date.', '<button class="btn primary sm" data-open-dump>＋ Vider ma tête</button>');
     const done = state.tasks.filter((t) => t.done && !t.deleted && match(t)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
     $('#doneCount').textContent = done.length;
     $('#doneTasks').innerHTML = done.slice(0, 100).map((t) => taskHTML(t)).join('');
@@ -265,6 +249,8 @@
         </details>
       </div>`).join('');
     $$('[data-size]').forEach((b) => b.classList.toggle('on', b.dataset.size === (local.textSize || 'normal')));
+    $$('[data-theme-set]').forEach((b) => b.classList.toggle('on', b.dataset.themeSet === (local.theme || 'auto')));
+    validateFields();
     renderPlaces();
     renderTemplates();
     renderInboxStatus();
@@ -319,16 +305,51 @@
   }
   function show(view) {
     currentView = view;
-    $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    $$('.tab').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     $('#fab').hidden = view === 'settings';
     render();
     window.scrollTo(0, 0);
   }
 
+  // Validation en direct des réglages (sans bloquer : on guide)
+  function validateFields() {
+    const G = window.GitHub;
+    const rules = { syncOwner: (v) => G.check('owner', v), syncRepo: (v) => G.check('repo', v), syncToken: (v) => G.check('token', v),
+      aiKey: (v) => (!v.trim() ? { ok: false, empty: true, msg: '' } : /^AIza[0-9A-Za-z_-]{30,}$/.test(v.trim()) ? { ok: true, msg: '' } : { ok: false, msg: 'Une clé Gemini commence par « AIza » : recopie-la en entier' }) };
+    Object.keys(rules).forEach((id) => {
+      const inp = $('#' + id), msg = $('#' + id + 'Msg');
+      if (!inp || !msg) return;
+      // espaces collés par erreur ; dans un nom de dépôt, GitHub les remplace par des tirets : on fait pareil
+      if (/\s/.test(inp.value)) inp.value = id === 'syncRepo' ? inp.value.trim().replace(/\s+/g, '-') : inp.value.replace(/\s+/g, '');
+      const r = rules[id](inp.value);
+      inp.setAttribute('aria-invalid', String(!r.ok && !r.empty));
+      msg.textContent = r.empty ? '' : r.ok ? '✓' : r.msg;
+      msg.className = 'field-msg ' + (r.empty ? '' : r.ok ? 'ok' : 'err');
+    });
+  }
+  function updateDumpCount() {
+    const el = $('#dumpCount'); if (!el) return;
+    const lines = C.splitDump($('#dumpText').value);
+    if (!lines.length) { el.textContent = ''; $('#dumpGo').disabled = false; return; }
+    const n = now();
+    const a = lines.slice(0, 60).map((l) => C.analyze(l, state.profile, n));
+    const dated = a.filter((t) => t.due).length, periods = a.filter((t) => C.isPeriod(t)).length, details = a.filter((t) => t.detail).length;
+    const bits = [`<b>${lines.length} tâche${lines.length > 1 ? 's' : ''}</b> détectée${lines.length > 1 ? 's' : ''}`];
+    if (dated) bits.push(`${dated} avec une date`);
+    if (periods) bits.push(`${periods} période${periods > 1 ? 's' : ''}`);
+    if (details) bits.push(`${details} avec détail`);
+    el.innerHTML = bits.join(' · ');
+  }
+  // État vide engageant (icône, titre, explication, action)
+  function emptyHTML(ico, title, text, action) {
+    return `<li class="empty-state"><div class="es-ico" aria-hidden="true">${ico}</div><div class="es-title">${esc(title)}</div><p class="es-text">${esc(text)}</p>${action ? `<div class="row">${action}</div>` : ''}</li>`;
+  }
+
   // ---------- Actions sur les tâches ----------
   function toggleDone(id) {
     const t = byId(id); if (!t) return;
+    if (!t.done) UI.haptic();
     const before = snapshot(t);
     t.done = !t.done; t.doneAt = t.done ? Date.now() : null; touch(t);
     let spawned = null;
@@ -511,11 +532,8 @@
   }
 
   // ---------- Feuilles ----------
-  function openSheet(sel) { $(sel).hidden = false; }
-  function closeSheets() {
-    $$('.sheet-backdrop').forEach((s) => (s.hidden = true)); stopMic();
-    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.sheet')) document.activeElement.blur();
-  }
+  const openSheet = UI.openSheet;
+  function closeSheets() { stopMic(); UI.closeSheets(); }
 
   // ---------- Vider sa tête ----------
   const DRAFT = 'cerveau-libre.brouillon';
@@ -534,10 +552,12 @@
     let viaAI = false;
     const btn = $('#dumpGo');
     if (local.ai.on && local.ai.key) {
-      btn.disabled = true; btn.textContent = 'Tri IA…';
+      btn.disabled = true; btn.classList.add('is-busy'); btn.textContent = 'Tri IA…';
+      const busy = $('#dumpBusy'); busy.hidden = false; busy.innerHTML = UI.skeleton('cards', Math.min(4, lines.length));
       try { tasks = await aiRefine(tasks, n); viaAI = true; }
       catch (e) { toast('IA indisponible : tri par règles utilisé'); console.warn(e); }
-      btn.disabled = false; btn.textContent = 'Trier pour moi';
+      btn.disabled = false; btn.classList.remove('is-busy'); btn.textContent = 'Trier pour moi';
+      busy.hidden = true; busy.innerHTML = '';
     }
     // Doublons : une tâche identique déjà en cours n'est pas recréée (on garde la date la plus proche)
     const existing = new Map(active().map((t) => [C.norm(t.title), t]));
@@ -552,6 +572,7 @@
     state.tasks.push(...tasks);
     save();
     $('#dumpText').value = '';
+    updateDumpCount();
     try { localStorage.removeItem(DRAFT); } catch (e) { /* rien */ }
     closeSheets();
     const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -672,35 +693,29 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   }
 
   // ---------- Synchronisation GitHub (optionnelle) ----------
-  const b64encode = (str) => { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
-  const b64decode = (b64) => { const bin = atob(b64.replace(/\s/g, '')); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); };
-  const syncReady = () => local.sync.owner && local.sync.repo && local.sync.token;
+  const { b64encode, b64decode } = window.GitHub;
+  const gh = window.GitHub.client(() => local.sync); // un seul client pour la synchro et la boîte de réception
+  const syncReady = () => gh.ready();
   let syncTimer = null, syncing = false, syncAgain = false;
 
   function setDot(cls, title) { const d = $('#syncDot'); d.className = 'sync-dot ' + (cls || ''); d.title = title; }
   function scheduleSync() { if (!syncReady()) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
 
-  async function ghFetch(method, body) {
-    const { owner, repo, token } = local.sync;
-    const url = `https://api.github.com/repos/${encodeURIComponent(owner.trim())}/${encodeURIComponent(repo.trim())}/contents/cerveau-libre.json`;
-    return fetch(url, {
-      method, cache: 'no-store',
-      headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
+  const ghFetch = (method, body) => gh.contents(method, body);
   async function syncNow(manual) {
     if (!syncReady()) { if (manual) toast('Renseigne pseudo, dépôt et jeton'); return; }
     if (!navigator.onLine) { setDot('err', 'Hors ligne : synchro au retour du réseau'); return; }
     if (syncing) { syncAgain = true; return; }
     syncing = true; setDot('busy', 'Synchronisation…');
     const status = $('#syncStatus');
+    const sbtn = $('#syncNow'); if (sbtn) sbtn.classList.add('is-busy');
+    if (status && manual) { status.className = 'status'; status.textContent = 'Synchronisation…'; }
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const res = await ghFetch('GET');
         let remote = null, sha;
         if (res.status === 200) { const j = await res.json(); sha = j.sha; remote = JSON.parse(b64decode(j.content)); }
-        else if (res.status !== 404) throw new Error(res.status === 401 ? 'jeton refusé (401)' : res.status === 403 ? 'accès refusé (403) : vérifie les droits du jeton' : `GitHub ${res.status}`);
+        else if (res.status !== 404) throw new Error(window.GitHub.explain(res.status));
         const merged = remote ? C.sanitizeState(C.mergeStates(state, C.sanitizeState(remote))) : state;
         // purge des pierres tombales de plus de 60 jours
         const limit = Date.now() - 60 * 86400000;
@@ -725,6 +740,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (manual) toast('Erreur de synchro : ' + e.message);
     } finally {
       syncing = false;
+      if (sbtn) sbtn.classList.remove('is-busy');
       if (syncAgain) { syncAgain = false; scheduleSync(); }
     }
   }
@@ -744,7 +760,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $$('.tab').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
     $('#fab').addEventListener('click', () => {
       try { const d = localStorage.getItem(DRAFT); if (d && !$('#dumpText').value) $('#dumpText').value = d; } catch (e) { /* rien */ }
-      openSheet('#dumpSheet'); setTimeout(() => $('#dumpText').focus(), 50); });
+      openSheet('#dumpSheet'); updateDumpCount(); setTimeout(() => $('#dumpText').focus(), 50); });
     $('#dumpGo').addEventListener('click', processDump);
     $('#dumpText').addEventListener('input', () => { try { localStorage.setItem(DRAFT, $('#dumpText').value); } catch (e) { /* plein */ } });
     $('#dumpText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) processDump(); });
@@ -790,6 +806,8 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       if (e.target.closest('[data-backup-now]')) { exportBackup(); return; }
       if (e.target.closest('[data-go-settings]')) { show('settings'); return; }
       if (e.target.closest('[data-go-agenda]')) { show('list'); return; }
+      if (e.target.closest('[data-open-dump]')) { $('#fab').click(); return; }
+      if (e.target.closest('[data-clear-search]')) { $('#search').value = ''; renderList(); $('#search').focus(); return; }
       if (e.target.closest('[data-banner-later]')) { local.bannerSnooze = Date.now() + 3 * 86400000; saveLocal(); renderBackupBanner(); return; }
       const li = e.target.closest('.task[data-id]');
       if (li && !e.target.closest('.sheet')) openMission(li.dataset.id);
@@ -850,6 +868,12 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     $('#focusStop').addEventListener('click', closeFocus);
     $('#briefBtn').addEventListener('click', briefing);
     $$('[data-size]').forEach((b) => b.addEventListener('click', () => { local.textSize = b.dataset.size; saveLocal(); applyTextSize(); renderSettings(); }));
+    $$('[data-theme-set]').forEach((b) => b.addEventListener('click', () => { local.theme = b.dataset.themeSet; saveLocal(); UI.applyTheme(local.theme); renderSettings(); }));
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => UI.applyTheme(local.theme));
+    // Validation en direct : pseudo, dépôt, jeton, clé Gemini (espaces retirés, message clair, champ signalé)
+    ['syncOwner', 'syncRepo', 'syncToken', 'aiKey'].forEach((id) => $('#' + id).addEventListener('input', validateFields));
+    // Saisie : on montre en direct ce que l'appli a compris
+    $('#dumpText').addEventListener('input', UI.debounce(updateDumpCount, 150));
 
     $('#eSave').addEventListener('click', saveEdit);
     $('#eDelete').addEventListener('click', () => deleteTask(editingId));
@@ -860,7 +884,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       downloadICS(C.isPeriod(t) ? C.periodToEvents(t) : [C.taskToEvent(t, state.profile, now())], 'rappel.ics');
     });
 
-    $('#search').addEventListener('input', renderList);
+    $('#search').addEventListener('input', UI.debounce(renderList, 120));
     $('#purgeDone').addEventListener('click', () => {
       const done = state.tasks.filter((t) => t.done && !t.deleted);
       if (!done.length || !confirm(`Effacer définitivement ${done.length} tâche${done.length > 1 ? 's' : ''} faite${done.length > 1 ? 's' : ''} ? (le bilan de la semaine les oubliera aussi)`)) return;
@@ -1226,37 +1250,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   // ---------- Fiche mission : le détail derrière le titre court ----------
   let missionId = null, missionStatic = null, editingDetail = false, missionFrom = null, aiBusy = false;
   const aiReady = () => !!(local.ai && local.ai.on && local.ai.key);
-  // Mise en forme légère et sûre : titres #, listes -, 1., cases [ ], **gras**, `code`, liens
-  function md(text) {
-    const inline = (raw) => esc(raw)
-      .replace(/\[([^\]\n]{1,80})\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m0, l, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${l}</a>`)
-      .replace(/(^|[\s(])((?:https?:\/\/)[^\s<]+[^\s<.,;:!?)'])/g, (m0, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener noreferrer">${u.length > 48 ? u.slice(0, 45) + '…' : u}</a>`)
-      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>');
-    const out = []; let list = null;
-    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
-    for (const line of String(text).split('\n')) {
-      const l = line.replace(/\s+$/, '');
-      let m;
-      if (!l.trim()) { close(); continue; }
-      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { close(); out.push('<hr>'); continue; }
-      if ((m = l.match(/^\s*#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); continue; }
-      if ((m = l.match(/^\s*[-*•]\s+\[([ xX])\]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li class="todo">${m[1] === ' ' ? '☐' : '☑'} ${inline(m[2])}</li>`); continue; }
-      if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
-      if ((m = l.match(/^\s*\d{1,3}[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
-      close(); out.push(`<p>${inline(l)}</p>`);
-    }
-    close();
-    return out.join('');
-  }
-  function linkIcon(u) {
-    if (/^mailto:/i.test(u)) return '✉️';
-    if (/^tel:/i.test(u)) return '📞';
-    if (/docs\.google|drive\.google|onedrive|sharepoint|dropbox|icloud\.com/i.test(u)) return '📁';
-    if (/youtube|youtu\.be/i.test(u)) return '▶️';
-    if (/moodle|cnam|univ|ecole|ent\.|lecnam/i.test(u)) return '🎓';
-    return '🔗';
-  }
+  const { md, linkIcon } = UI; // mise en forme sûre du détail (ui.js)
   function openMission(id, from) {
     const t = byId(id); if (!t || t.deleted) return;
     missionId = id; missionStatic = null; editingDetail = false; missionFrom = from || null;
@@ -1310,7 +1304,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
     if (t.detail || !ro) {
       const long = t.detail && t.detail.split('\n').length > 22;
       parts.push(`<section class="m-sec"><h3>Détail ${ro ? '' : `<span class="row tight">${aiReady() && !t.done ? `<button class="btn ghost small" data-m="ai-develop" ${aiBusy ? 'disabled' : ''} title="Gemini rédige l'objectif, ce qu'il faut vérifier et les étapes">${aiBusy ? '✨ Gemini réfléchit…' : '✨ Développer'}</button>` : ''}<button class="btn ghost small" data-m="detail-edit">${editingDetail ? 'Fermer' : t.detail ? '✏️ Modifier' : '✏️ Écrire'}</button></span>`}</h3>
-        ${editingDetail ? `<textarea id="mDetail" rows="10" maxlength="20000" placeholder="Contexte, consignes, ce qui est attendu, qui contacter… (# titre, - liste, **gras**, liens)">${esc(t.detail || '')}</textarea><div class="row tight"><button class="btn primary" data-m="detail-save">Enregistrer</button></div>`
+        ${aiBusy ? UI.skeleton('lines', 5) : ''}${editingDetail ? `<textarea id="mDetail" rows="10" maxlength="20000" placeholder="Contexte, consignes, ce qui est attendu, qui contacter… (# titre, - liste, **gras**, liens)">${esc(t.detail || '')}</textarea><div class="row tight"><button class="btn primary" data-m="detail-save">Enregistrer</button></div>`
           : t.detail ? `<div class="m-detail md${long ? ' clamp' : ''}">${md(t.detail)}</div>${long ? '<button class="btn ghost small" data-m="unclamp">Voir tout</button>' : ''}` : '<p class="muted small">Rien pour l\'instant. Le titre reste court ; tout le reste vit ici.</p>'}
       </section>`);
     }
@@ -1619,14 +1613,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   }
 
   // ---------- Boîte de réception : raccourci Siri, partage, autre appareil ----------
-  async function ghApi(path, method, body) {
-    const { owner, repo, token } = local.sync;
-    return fetch(`https://api.github.com/repos/${encodeURIComponent(owner.trim())}/${encodeURIComponent(repo.trim())}/${path}`, {
-      method: method || 'GET', cache: 'no-store',
-      headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
+  const ghApi = gh.api;
   let inboxBusy = false;
   async function pullInbox(manual) {
     if (!syncReady() || inboxBusy || !navigator.onLine) return 0;
@@ -1701,7 +1688,15 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
   show('now');
   if (local.focus) openFocus();
   if (syncReady()) syncNow(); else setDot('', 'Synchronisation désactivée');
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      const offer = (w) => { if (!w) return; $('#updateBar').hidden = false; $('#updateGo').onclick = () => { w.postMessage('activer'); }; };
+      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
+    }).catch(() => {});
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading && !$('#updateBar').hidden) { reloading = true; location.reload(); } });
+  }
   // « ?ajout » (raccourci, épinglage) et partage vers l'appli (PC, Android) : ouvre la saisie, déjà remplie
   openFromQuery();
   openFromLink();

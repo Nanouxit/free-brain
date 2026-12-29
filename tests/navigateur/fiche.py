@@ -47,9 +47,9 @@ async def main():
         ok('Carte : ⏳ en attente', '⏳ Karim' in await pg.inner_text('#allTasks .task:has-text("devis")'))
 
         # Recherche plein texte
-        await pg.fill('#search', 'zara'); await pg.wait_for_timeout(100)
+        await pg.fill('#search', 'zara'); await pg.wait_for_timeout(250)  # recherche déclenchée après la frappe
         ok('Recherche dans le détail', 'PowerPoint' in await pg.inner_text('#allTasks') and 'Ranger' not in await pg.inner_text('#allTasks'))
-        await pg.fill('#search', 'diapos'); await pg.wait_for_timeout(100)
+        await pg.fill('#search', 'diapos'); await pg.wait_for_timeout(250)
         ok('Recherche dans les étapes', 'PowerPoint' in await pg.inner_text('#allTasks'))
         await pg.fill('#search', '')
 

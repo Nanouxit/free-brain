@@ -19,32 +19,30 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip" href="#app">Aller au contenu</a>
   <header class="topbar">
-    <div class="brand"><span class="logo" aria-hidden="true">◐</span> Cerveau Libre</div>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="now" role="tab">Maintenant</button>
-      <button class="tab" data-view="list" role="tab">Agenda</button>
-      <button class="tab" data-view="matrix" role="tab">Matrice</button>
-      <button class="tab" data-view="settings" role="tab" aria-label="Réglages">Réglages</button>
-    </nav>
-    <span id="syncDot" class="sync-dot" title="Synchronisation désactivée"></span>
+    <div class="brand"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>Cerveau Libre</span></div>
+    <span id="syncDot" class="sync-dot" title="Synchronisation désactivée" role="img" aria-label="Synchronisation"></span>
   </header>
+  <!-- Navigation : en bas sur mobile (à portée du pouce), en haut sur grand écran -->
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab active" data-view="now" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Maintenant</span></button>
+    <button class="tab" data-view="list" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Agenda</span></button>
+    <button class="tab" data-view="matrix" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg><span>Matrice</span></button>
+    <button class="tab" data-view="settings" role="tab" aria-selected="false" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Réglages</span></button>
+  </nav>
 
   <main id="app">
     <!-- MAINTENANT -->
     <section id="view-now" class="view active">
+     <div class="now-grid">
+      <div class="now-main">
       <div class="banner" id="backupBanner" hidden></div>
       <div class="review-banner" id="reviewBanner" hidden></div>
       <div class="next-card" id="nextCard"></div>
       <div class="route-card" id="routeCard" hidden></div>
 
-      <div class="section-head" id="upcomingHead">
-        <h2>Prochaines échéances</h2>
-        <button class="btn ghost" data-go-agenda>Tout l'agenda →</button>
-      </div>
-      <div class="upcoming" id="upcoming"></div>
-
-      <div class="context">
+      <div class="context" aria-label="Adapter à ton moment">
         <div class="ctx-group" role="group" aria-label="Temps disponible">
           <span class="ctx-label">J'ai</span>
           <button class="chip" data-avail="15">15 min</button>
@@ -61,22 +59,32 @@
         </div>
       </div>
 
-      <div class="card triage" id="triage" hidden></div>
-
-      <div class="section-head">
+      <div class="section-head plan-head">
         <h2><span id="planTitle">Plan du jour</span> <small id="planInfo">6 tâches max · la plus dure d'abord</small></h2>
-        <div class="row tight">
-          <button class="btn primary" id="organize" title="Ordre logique, trajets et heures de départ (raccourci : O)">🧭 Organiser ma journée</button>
-          <button class="btn ghost" id="briefBtn" title="Écouter le résumé de ta journée (raccourci : B)">🔊 Briefing</button>
-          <button class="btn ghost" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">Mettre dans mon calendrier</button>
+        <div class="toolbar">
+          <button class="btn primary sm" id="organize" title="Ordre logique, trajets et heures de départ (raccourci : O)">🧭 Organiser<span class="hide-sm"> ma journée</span></button>
+          <button class="btn ghost sm" id="briefBtn" title="Écouter le résumé de ta journée (raccourci : B)">🔊<span class="hide-sm"> Briefing</span></button>
+          <button class="btn ghost sm" id="planToCal" title="Crée des créneaux avec rappel dans ton calendrier">📅<span class="hide-sm"> Calendrier</span></button>
         </div>
       </div>
       <ol class="plan" id="plan"></ol>
+      </div>
+
+      <aside class="now-side" aria-label="À côté">
+      <div class="section-head" id="upcomingHead">
+        <h2>Prochaines échéances</h2>
+        <button class="btn ghost sm" data-go-agenda>Tout l'agenda →</button>
+      </div>
+      <div class="upcoming" id="upcoming"></div>
+
+      <div class="card triage" id="triage" hidden></div>
 
       <div class="section-head" id="quickHead">
         <h2>Expédie-les <small>moins de 10 min chacune</small></h2>
       </div>
       <ul class="tasks" id="quick"></ul>
+      </aside>
+     </div>
     </section>
 
     <!-- MATRICE -->
@@ -89,7 +97,7 @@
     <section id="view-list" class="view">
       <div class="row between agenda-head">
         <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
-        <button class="btn" id="allToCal" title="Toutes les échéances et périodes, avec rappels, dans ton calendrier">📅 Tout dans mon calendrier</button>
+        <button class="btn" id="allToCal" title="Toutes les échéances et périodes, avec rappels, dans ton calendrier" aria-label="Tout dans mon calendrier">📅<span class="hide-sm"> Tout dans mon calendrier</span></button>
       </div>
       <ul class="tasks" id="allTasks"></ul>
       <details class="done-box" id="doneBox">
@@ -141,9 +149,12 @@
       <div class="card">
         <h2>Synchronisation iPhone ⇄ PC <span class="tag">optionnel · gratuit</span></h2>
         <p class="muted">Tes tâches sont enregistrées dans un fichier de <b>ton</b> dépôt GitHub privé. Voir le guide (README) pour créer le jeton.</p>
-        <label>Ton pseudo GitHub <input id="syncOwner" autocomplete="off" placeholder="ex. nael-younes"></label>
-        <label>Dépôt privé pour les données <input id="syncRepo" autocomplete="off" placeholder="ex. cerveau-libre-data"></label>
-        <label>Jeton d'accès (fine-grained) <input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+        <label>Ton pseudo GitHub <input id="syncOwner" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. Nanouxit" aria-describedby="syncOwnerMsg"></label>
+        <small class="field-msg" id="syncOwnerMsg" aria-live="polite"></small>
+        <label>Dépôt privé pour les données <input id="syncRepo" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. cerveau-libre-data" aria-describedby="syncRepoMsg"></label>
+        <small class="field-msg" id="syncRepoMsg" aria-live="polite"></small>
+        <label>Jeton d'accès (fine-grained) <input id="syncToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" aria-describedby="syncTokenMsg"></label>
+        <small class="field-msg" id="syncTokenMsg" aria-live="polite"></small>
         <div class="row">
           <button class="btn" id="syncNow">Synchroniser maintenant</button>
           <button class="btn ghost" id="syncOff">Désactiver</button>
@@ -175,14 +186,21 @@
         <h2>Tri par IA <span class="tag">optionnel</span></h2>
         <p class="muted">Sans IA, l'app trie avec ses règles (gratuit, hors ligne, à vie). Avec une clé Gemini gratuite, le tri comprend mieux les phrases floues. Si la clé ne marche plus, l'app revient aux règles automatiquement. N'y mets rien de confidentiel : l'offre gratuite de Google peut utiliser les données envoyées.</p>
         <label class="inline"><input type="checkbox" id="aiOn"> Activer le tri IA</label>
-        <label>Clé API Gemini <input id="aiKey" type="password" autocomplete="off" placeholder="AIza…"></label>
-        <label>Modèle <input id="aiModel" autocomplete="off" placeholder="gemini-flash-latest"></label>
+        <label>Clé API Gemini <input id="aiKey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="AIza…" aria-describedby="aiKeyMsg"></label>
+        <small class="field-msg" id="aiKeyMsg" aria-live="polite"></small>
+        <label>Modèle <input id="aiModel" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="gemini-flash-latest"></label>
         <div class="row"><button class="btn ghost" id="aiTest">Tester la clé</button></div>
         <p class="status" id="aiStatus"></p>
       </div>
 
       <div class="card">
-        <h2>Confort de lecture</h2>
+        <h2>Apparence et confort de lecture</h2>
+        <div class="row" role="group" aria-label="Thème">
+          <span class="ctx-label">Thème</span>
+          <button class="chip" data-theme-set="auto">Auto</button>
+          <button class="chip" data-theme-set="light">Clair</button>
+          <button class="chip" data-theme-set="dark">Sombre</button>
+        </div>
         <div class="row" role="group" aria-label="Taille du texte">
           <span class="ctx-label">Taille du texte</span>
           <button class="chip" data-size="normal">Normale</button>
@@ -216,15 +234,18 @@
         <h2 id="dumpTitle">Vide ta tête</h2>
         <button class="icon-btn" data-close aria-label="Fermer">✕</button>
       </div>
-      <p class="muted">Une chose par ligne, écrite comme tu parles. L'app comprend :<br>
+      <p class="muted">Une chose par ligne, écrite comme tu parles. L'appli trie, date et range pour toi.</p>
+      <details class="fine dump-help"><summary>Ce que l'appli comprend</summary><p class="muted small">
         <b>échéances</b> « pour demain », « avant vendredi », « le 15 », « le 5 décembre », « à 14h30 » ·
         <b>périodes</b> « maman part le 26 décembre et revient le 2 janvier », « stage du 5 au 9 janvier » ·
         <b>à partir de</b> « à partir du 8 relancer les clients » ·
         <b>détail</b> « Faire le diaporama pour vendredi : 10 slides sur Zara, l'envoyer à Mme Durand » (le titre reste court, le reste va dans la fiche) ·
         <b>en attente</b> « en attente de Karim pour le devis, relancer jeudi » ·
         <b>lieux</b> « rdv à Massy à 14h », « cours au cnam de 9h à 12h », « train à Massy TGV à 17h50 » ·
-        <b>répétitions</b> « tous les lundis » · <b>durées</b> « (30 min) » · « urgent », « un jour peut-être ».</p>
+        <b>répétitions</b> « tous les lundis » · <b>durées</b> « (30 min) » · « urgent », « un jour peut-être ».</p></details>
       <textarea id="dumpText" rows="9" maxlength="20000" placeholder="réviser le partiel pour demain !!&#10;envoyer la réponse à l'appel d'offres avant vendredi&#10;maman part le 26 décembre et revient le 2 janvier&#10;stage du 5 au 9 janvier&#10;regarder une série un jour peut-être"></textarea>
+      <p class="dump-count" id="dumpCount" aria-live="polite"></p>
+      <div class="dump-busy" id="dumpBusy" hidden></div>
       <div class="row between">
         <button class="btn ghost" id="micBtn" hidden>🎤 Dicter</button>
         <span class="muted small" id="micHint">Astuce iPhone : touche le micro du clavier pour dicter.</span>
@@ -374,7 +395,11 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="update-bar" id="updateBar" hidden role="status"><span>Nouvelle version prête</span><button class="btn primary sm" id="updateGo">Recharger</button></div>
 
+  <script src="ui.js"></script>
+  <script src="store.js"></script>
+  <script src="github.js"></script>
   <script src="core.js"></script>
   <script src="places-data.js"></script>
   <script src="planner.js"></script>

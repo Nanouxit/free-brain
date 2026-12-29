@@ -15,5 +15,7 @@ jobs:
           node-version: 22
       - name: Tests du moteur (dates, tri, récurrence, calendrier, synchro)
         run: TZ=Europe/Paris node tests/engine.test.js
+      - name: Tests du design (contraste WCAG, jetons)
+        run: node tests/design.test.js
       - name: Tests du planificateur (lieux, trajets, ordre logique, alternatives)
         run: TZ=Europe/Paris node tests/planner.test.js

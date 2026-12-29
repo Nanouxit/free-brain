@@ -43,6 +43,7 @@ async def main():
         # Agenda
         await pg.click('.tab[data-view=list]'); await pg.wait_for_timeout(200)
         heads=[h.split('\n')[0] for h in await pg.locator('.group-h').all_inner_texts()]
+        heads = [h.capitalize() for h in heads]  # titres affichés en petites capitales par le style
         ok('Agenda groupé par échéance', heads[:3]==['Demain','Dans les 7 jours','Plus tard'] or heads[0]=='Demain', heads)
         ok('Agenda : périodes présentes', await pg.locator('#allTasks .task.period').count()==2)
         await pg.screenshot(path='/tmp/s4-agenda.png', full_page=True)
