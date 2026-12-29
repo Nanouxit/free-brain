@@ -46,12 +46,15 @@ Le thème suit le téléphone (Auto) ou se force dans Réglages › Apparence (C
 - **Fenêtre** `.sheet` : panneau qui monte du bas sur téléphone (poignée), fenêtre centrée à partir de 700 px. Focus piégé, Échap ferme, le focus revient au bouton d'origine, la page derrière ne défile plus.
 - **Notification** `.toast.t-ok|t-err|t-info` : icône + message + action « Annuler » éventuelle (6 s), au-dessus de la barre d'onglets.
 - **Squelette** `.sk` (lignes ou cartes) pendant l'IA ; **état vide** `.empty-state` : icône, titre, une phrase, une action.
+- **Bascule** `.seg` / `.seg-btn[aria-pressed]` : deux ou trois vues d'un même contenu (Agenda : Liste | Mois).
+- **Calendrier** `.cal-grid` / `.cal-d` : points de quadrant sur téléphone, titres sur PC, bande `--period` pour les périodes, cercle iris pour aujourd'hui, contour iris pour le jour choisi.
+- **Sommaire** `.set-item` : icône, titre, état en une ligne (`.s-ok` vert, `.s-warn` ambre), chevron sur téléphone.
 - **Barre de mise à jour** `.update-bar` : « Nouvelle version prête — Recharger ».
 
 ## 4. Mise en page
 
 - **Téléphone (< 900 px)** : en-tête compact (logo, voyant de synchro), contenu sur une colonne, onglets en bas (icône + libellé), bouton + au-dessus des onglets.
-- **PC (≥ 900 px)** : onglets centrés en haut ; « Maintenant » sur deux colonnes (action et plan | échéances, à expédier, à trancher ; la colonne de droite reste visible au défilement) ; Réglages en deux colonnes.
+- **PC (≥ 900 px)** : onglets centrés en haut ; « Maintenant » sur deux colonnes (action et plan | échéances, à expédier, à trancher ; la colonne de droite reste visible au défilement) ; Réglages : sommaire à gauche, rubrique à droite. Sur téléphone, Réglages s'ouvre sur le sommaire, puis une rubrique à la fois avec « ← Réglages ».
 - Le même HTML sert les deux : sur téléphone, `display: contents` + `order` remettent les blocs de la colonne de droite à la bonne place dans le fil.
 
 ## 5. Architecture du code

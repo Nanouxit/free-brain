@@ -34,7 +34,7 @@ async def main():
         await pg.reload()
 
         # Réglages : maison à Palaiseau
-        await pg.click('[data-view=settings]')
+        await pg.click('[data-view=settings]'); await pg.click('[data-sec-open=lieux]')
         await pg.fill('[data-pid=maison] [data-pf=city]', 'palaiseau')
         await pg.press('[data-pid=maison] [data-pf=city]', 'Tab')
         await pg.wait_for_timeout(200)

@@ -129,7 +129,7 @@ Les temps de trajet sont des **estimations hors ligne** (distance et vitesse moy
 - **Sauvegarde :** sans synchronisation, tes tâches ne vivent que dans le navigateur. Fais de temps en temps Réglages › *Exporter (.json)*.
 
 ## Mise à jour de l'app
-Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dans `sw.js` (par exemple `cl-v16`). L'appli s'ouvre instantanément depuis le cache ; quand une nouvelle version est prête, une barre « Recharger » apparaît en bas.
+Remplace les fichiers dans le dépôt `cerveau-libre`, puis change `VERSION` dans `sw.js` (par exemple `cl-v17`). L'appli s'ouvre instantanément depuis le cache ; quand une nouvelle version est prête, une barre « Recharger » apparaît en bas.
 
 ## Fichiers du projet
 - `docs/format-taches.md` : le format d'une tâche, pour écrire directement dans le fichier de synchronisation (assistant, script…)

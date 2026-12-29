@@ -220,6 +220,10 @@
     const n = now();
     const q = C.norm($('#search').value);
     const match = (t) => !q || C.searchText(t).includes(q);
+    const month = local.agendaMode === 'month';
+    $$('[data-amode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.amode === (month ? 'month' : 'list'))));
+    $('#monthCal').hidden = !month; $('#allTasks').hidden = month;
+    if (month) renderMonth(active().filter(match), n);
     const groups = C.agendaGroups(active().filter(match), state.profile, n);
     $('#allTasks').innerHTML = groups.length
       ? groups.map((g) => `<li class="group-h g-${esc(g.key)}"><span>${esc(g.label)}</span><small>${g.items.length}</small></li>${g.items.map((t) => taskHTML(t)).join('')}`).join('')
@@ -230,7 +234,146 @@
     $('#doneTasks').innerHTML = done.slice(0, 100).map((t) => taskHTML(t)).join('');
   }
 
+  // ---------- Calendrier du mois (Agenda › Mois) ----------
+  const MOIS_LONGS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const JOURS_LONGS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  let calMonth = null, calDay = null; // premier jour du mois affiché ; jour choisi (AAAA-MM-JJ)
+  const dayLabel = (s) => { const d = C.fromYmd(s); return `${JOURS_LONGS[d.getDay()]} ${d.getDate() === 1 ? '1er' : d.getDate()} ${MOIS_LONGS[d.getMonth()]}`; };
+  // Range les tâches par jour : échéance pour une tâche, chaque jour couvert pour une période
+  function tasksByDay(list, from, to) {
+    const tasks = new Map(), periods = new Map();
+    const push = (m, k, t) => { if (!m.has(k)) m.set(k, []); m.get(k).push(t); };
+    for (const t of list) {
+      if (!t.due) continue;
+      if (C.isPeriod(t)) {
+        let d = C.fromYmd(t.start || t.due); const end = C.fromYmd(t.due);
+        if (d < from) d = new Date(from);
+        for (let i = 0; d <= end && d <= to && i < 400; i++, d = C.addDays(d, 1)) push(periods, C.ymd(d), t);
+      } else { const d = C.fromYmd(t.due); if (d >= from && d <= to) push(tasks, t.due, t); }
+    }
+    for (const arr of tasks.values()) arr.sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+    return { tasks, periods };
+  }
+  function renderMonth(list, n) {
+    const today = C.ymd(n);
+    if (!calMonth) calMonth = new Date(n.getFullYear(), n.getMonth(), 1);
+    if (!calDay) calDay = today;
+    const y = calMonth.getFullYear(), m = calMonth.getMonth();
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+    const gridStart = C.addDays(first, -((first.getDay() + 6) % 7));
+    const weeks = Math.ceil(((first.getDay() + 6) % 7 + last.getDate()) / 7);
+    const gridEnd = C.addDays(gridStart, weeks * 7 - 1);
+    const { tasks, periods } = tasksByDay(list, gridStart, gridEnd);
+    let cells = '';
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = C.addDays(gridStart, i), k = C.ymd(d);
+      const ts = tasks.get(k) || [], ps = periods.get(k) || [];
+      const late = k < today && ts.length;
+      const cls = ['cal-d', d.getMonth() !== m && 'out', k === today && 'today', k === calDay && 'sel', ps.length && 'per', late && 'late',
+        ps.length && !(periods.get(C.ymd(C.addDays(d, -1))) || []).some((p) => ps.includes(p)) && 'per-start',
+        ps.length && !(periods.get(C.ymd(C.addDays(d, 1))) || []).some((p) => ps.includes(p)) && 'per-end'].filter(Boolean).join(' ');
+      const aria = `${dayLabel(k)}${ts.length ? `, ${ts.length} tâche${ts.length > 1 ? 's' : ''}` : ''}${ps.length ? `, ${ps.length} période${ps.length > 1 ? 's' : ''}` : ''}`;
+      const dots = ts.slice(0, 3).map((t) => `<i style="--q:${C.QUADRANTS[C.quadrant(t, state.profile, n)].color}"></i>`).join('') + (ts.length > 3 ? `<em>+${ts.length - 3}</em>` : '');
+      const titles = ts.slice(0, 2).map((t) => `<span class="cal-t" style="--q:${C.QUADRANTS[C.quadrant(t, state.profile, n)].color}">${t.time ? esc(t.time.replace(':', 'h')) + ' ' : ''}${esc(t.title)}</span>`).join('') + (ts.length > 2 ? `<span class="cal-more">+${ts.length - 2}</span>` : '');
+      cells += `<button class="${cls}" data-cal-day="${k}" aria-label="${esc(aria)}" aria-pressed="${k === calDay}"><span class="cal-n">${d.getDate()}</span><span class="cal-dots" aria-hidden="true">${dots}</span><span class="cal-ts" aria-hidden="true">${titles}</span></button>`;
+    }
+    const isThisMonth = y === n.getFullYear() && m === n.getMonth();
+    // Panneau du jour choisi
+    const selTasks = (calDay >= C.ymd(gridStart) && calDay <= C.ymd(gridEnd)) ? (tasks.get(calDay) || []) : tasksByDay(list, C.fromYmd(calDay), C.fromYmd(calDay)).tasks.get(calDay) || [];
+    const selPeriods = tasksByDay(list, C.fromYmd(calDay), C.fromYmd(calDay)).periods.get(calDay) || [];
+    const perHTML = selPeriods.map((t) => `<button class="cal-per" data-open-task="${esc(t.id)}">📅 ${esc(t.title)} <small>${esc(t.start ? `${C.fmtDay(t.start)} → ${C.fmtDay(t.due)}` : `jusqu'au ${C.fmtDay(t.due)}`)}</small></button>`).join('');
+    $('#monthCal').innerHTML = `
+      <div class="cal-head">
+        <button class="icon-btn" data-cal="prev" aria-label="Mois précédent">‹</button>
+        <h2 aria-live="polite">${MOIS_LONGS[m]} ${y}</h2>
+        <button class="icon-btn" data-cal="next" aria-label="Mois suivant">›</button>
+        ${isThisMonth ? '' : '<button class="btn ghost sm" data-cal="today">Aujourd\'hui</button>'}
+      </div>
+      <div class="cal-grid" role="group" aria-label="Jours de ${MOIS_LONGS[m]} ${y}">
+        ${['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'].map((j) => `<span class="cal-wd" aria-hidden="true">${j}</span>`).join('')}
+        ${cells}
+      </div>
+      <div class="cal-day" id="calDay">
+        <div class="row between"><h3>${esc(dayLabel(calDay))}${calDay === today ? ' <span class="tag">aujourd\'hui</span>' : ''}</h3>
+          <button class="btn sm" data-add-day="${calDay}">＋ Ajouter ce jour-là</button></div>
+        ${perHTML ? `<div class="cal-pers">${perHTML}</div>` : ''}
+        ${selTasks.length ? `<ul class="tasks">${selTasks.map((t) => taskHTML(t)).join('')}</ul>`
+          : `<p class="muted small">${selPeriods.length ? 'Aucune tâche ce jour-là.' : 'Rien de prévu ce jour-là.'}</p>`}
+      </div>`;
+  }
+  function calGo(kind) {
+    const n = now();
+    if (kind === 'today') { calMonth = new Date(n.getFullYear(), n.getMonth(), 1); calDay = C.ymd(n); }
+    else {
+      calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + (kind === 'next' ? 1 : -1), 1);
+      const isThis = calMonth.getFullYear() === n.getFullYear() && calMonth.getMonth() === n.getMonth();
+      calDay = isThis ? C.ymd(n) : C.ymd(calMonth);
+    }
+    renderList();
+  }
+  // « Ajouter ce jour-là » : ouvre la saisie avec la date déjà écrite, le curseur avant
+  function addOnDay(k) {
+    const d = C.fromYmd(k);
+    const phrase = ` le ${d.getDate() === 1 ? '1er' : d.getDate()} ${MOIS_LONGS[d.getMonth()]}${d.getFullYear() !== now().getFullYear() ? ' ' + d.getFullYear() : ''}`;
+    $('#fab').click();
+    const ta = $('#dumpText');
+    const before = ta.value.replace(/\s+$/, '');
+    const pos = before ? before.length + 1 : 0;
+    ta.value = (before ? before + '\n' : '') + phrase;
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(pos, pos); }, 60);
+    updateDumpCount();
+  }
+
+  // ---------- Réglages en rubriques ----------
+  const SETTINGS_SECS = [
+    { id: 'priorites', ico: '🎯', name: 'Priorités' },
+    { id: 'modeles', ico: '🧩', name: "Modèles d'étapes" },
+    { id: 'lieux', ico: '📍', name: 'Lieux et trajets' },
+    { id: 'synchro', ico: '🔄', name: 'Synchro et Siri' },
+    { id: 'ia', ico: '✨', name: 'Tri par IA' },
+    { id: 'apparence', ico: '🎨', name: 'Apparence' },
+    { id: 'sauvegarde', ico: '💾', name: 'Sauvegarde' },
+  ];
+  let setSec = null; // rubrique ouverte (null = sommaire sur téléphone)
+  const wideScreen = () => window.matchMedia('(min-width: 900px)').matches;
+  function secStatus(id) {
+    const p = state.profile;
+    if (id === 'priorites') { const ess = p.domains.filter((d) => C.levelOf(d.weight).key === 'essentiel').length; return [`${p.domains.length} domaines · ${ess} essentiel${ess > 1 ? 's' : ''}`]; }
+    if (id === 'modeles') { const mine = (p.templates || []).filter((m) => !m.off && !C.BUILTIN_TEMPLATES.some((b) => b.id === m.id)).length; return [mine ? `${mine} modèle${mine > 1 ? 's' : ''} à toi` : "Modèles de l'appli"]; }
+    if (id === 'lieux') { const home = (p.places || []).find((x) => x.id === 'maison' && x.label); const n = (p.places || []).filter((x) => x.label).length; return home ? [`Maison : ${home.label}${n > 1 ? ` · ${n} lieux` : ''}`] : ['À renseigner pour organiser tes trajets', 'warn']; }
+    if (id === 'synchro') return syncReady() ? [`Active · ${local.sync.owner}/${local.sync.repo}`, 'ok'] : ['Désactivée : tâches sur cet appareil seulement', 'warn'];
+    if (id === 'ia') return (local.ai && local.ai.on && local.ai.key) ? ['Activée (Gemini)', 'ok'] : ['Désactivée · tri par règles'];
+    if (id === 'apparence') return [`Thème ${{ auto: 'auto', light: 'clair', dark: 'sombre' }[local.theme || 'auto']} · texte ${{ normal: 'normal', grand: 'grand', tresgrand: 'très grand' }[local.textSize || 'normal']}`];
+    if (id === 'sauvegarde') { if (!local.lastBackup) return syncReady() ? ['Synchro active · export manuel possible'] : ['Jamais faite', 'warn']; const d = Math.floor((Date.now() - local.lastBackup) / 86400000); return [d < 1 ? "Dernière aujourd'hui" : `Dernière il y a ${d} j`, d > 14 && !syncReady() ? 'warn' : '']; }
+    return [''];
+  }
+  function renderSetNav() {
+    const cur = setSec || (wideScreen() ? 'priorites' : null);
+    $('#setNav').innerHTML = `<h2 class="set-nav-h">Réglages</h2>` + SETTINGS_SECS.map((x) => {
+      const [txt, kind] = secStatus(x.id);
+      return `<button class="set-item" data-sec-open="${x.id}"${cur === x.id ? ' aria-current="true"' : ''}><span class="set-ico" aria-hidden="true">${x.ico}</span><span class="set-txt"><b>${esc(x.name)}</b><small class="${kind ? 's-' + kind : ''}">${esc(txt)}</small></span><span class="set-chev" aria-hidden="true">›</span></button>`;
+    }).join('');
+    applySetSec();
+  }
+  function applySetSec() {
+    const wide = wideScreen();
+    const cur = setSec || (wide ? 'priorites' : null);
+    $$('.set-card').forEach((c) => { c.hidden = c.dataset.sec !== cur; });
+    $('#setNav').hidden = !wide && !!cur;
+    $('#setBack').hidden = wide || !cur;
+    $('#view-settings').classList.toggle('sec-open', !!cur);
+    $$('[data-sec-open]').forEach((b) => { if (b.dataset.secOpen === cur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+  }
+  function openSec(id) {
+    setSec = id || null;
+    renderSetNav();
+    if (!wideScreen()) window.scrollTo(0, 0);
+    const target = setSec ? $(`.set-card[data-sec="${setSec}"] h2`) : $(`[data-sec-open]`);
+    if (target && !wideScreen()) { target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); }
+  }
+
   function renderSettings() {
+    renderSetNav();
     $('#domains').innerHTML = state.profile.domains.map((d, i) => `
       <div class="dom-row" data-i="${i}">
         <div class="top">
@@ -303,7 +446,8 @@
     else if (currentView === 'list') renderList();
     else if (currentView === 'settings') renderSettings();
   }
-  function show(view) {
+  function show(view, sec) {
+    if (view === 'settings') setSec = sec || null;
     currentView = view;
     $$('.tab').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
@@ -762,6 +906,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       try { const d = localStorage.getItem(DRAFT); if (d && !$('#dumpText').value) $('#dumpText').value = d; } catch (e) { /* rien */ }
       openSheet('#dumpSheet'); updateDumpCount(); setTimeout(() => $('#dumpText').focus(), 50); });
     $('#dumpGo').addEventListener('click', processDump);
+    window.matchMedia('(min-width: 900px)').addEventListener('change', () => { if (currentView === 'settings') applySetSec(); });
     $('#dumpText').addEventListener('input', () => { try { localStorage.setItem(DRAFT, $('#dumpText').value); } catch (e) { /* plein */ } });
     $('#dumpText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) processDump(); });
     $$('.sheet-backdrop').forEach((s) => s.addEventListener('click', (e) => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); }));
@@ -804,7 +949,15 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const sz = e.target.closest('[data-snooze]');
       if (sz && editingId) { snoozeTask(editingId, sz.dataset.snooze); return; }
       if (e.target.closest('[data-backup-now]')) { exportBackup(); return; }
-      if (e.target.closest('[data-go-settings]')) { show('settings'); return; }
+      if (e.target.closest('[data-go-settings]')) { show('settings', 'synchro'); return; }
+      const so = e.target.closest('[data-sec-open]'); if (so) { openSec(so.dataset.secOpen); return; }
+      if (e.target.closest('#setBack')) { openSec(null); return; }
+      const am = e.target.closest('[data-amode]'); if (am) { local.agendaMode = am.dataset.amode; saveLocal(); renderList(); return; }
+      const cg = e.target.closest('[data-cal]'); if (cg) { calGo(cg.dataset.cal); return; }
+      const cd = e.target.closest('[data-cal-day]'); if (cd) { calDay = cd.dataset.calDay; renderList(); const p = $('#calDay'); if (p && !wideScreen()) p.scrollIntoView({ behavior: UI.reducedMotion() ? 'auto' : 'smooth', block: 'nearest' }); return; }
+      const ad = e.target.closest('[data-add-day]'); if (ad) { addOnDay(ad.dataset.addDay); return; }
+      const ot = e.target.closest('[data-open-task]'); if (ot) { openMission(ot.dataset.openTask); return; }
+
       if (e.target.closest('[data-go-agenda]')) { show('list'); return; }
       if (e.target.closest('[data-open-dump]')) { $('#fab').click(); return; }
       if (e.target.closest('[data-clear-search]')) { $('#search').value = ''; renderList(); $('#search').focus(); return; }
@@ -1240,7 +1393,7 @@ ${tasks.map((t, i) => `${i}. ${t.raw}`).join('\n')}`;
       const inp = $(`[data-pid="${id}"] [data-pf="name"]`); if (inp) { inp.focus(); inp.select(); }
     });
     document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-go-places]')) { closeSheets(); show('settings'); setTimeout(() => $('#placesCard').scrollIntoView({ behavior: 'smooth' }), 50); return; }
+      if (e.target.closest('[data-go-places]')) { closeSheets(); show('settings', 'lieux'); return; }
       if (e.target.closest('[data-route-redo]')) { openPlanner(local.route && local.route.date); return; }
       if (e.target.closest('[data-route-cal]')) { routeToCalendar(); return; }
       if (e.target.closest('[data-route-clear]')) { const old = local.route; local.route = null; saveLocal(); renderNow(); toast('Plan retiré', () => { local.route = old; saveLocal(); renderNow(); }); }

@@ -38,7 +38,7 @@ async def main():
         await pg.click('[data-snooze-next]'); await pg.wait_for_timeout(150)
         t=[x for x in await T() if x['id']==tid][0]; ok('Reporter incrémente le compteur', t['snoozes']==1, t.get('snoozes'))
         # niveaux de priorité
-        await pg.click('.tab[data-view=settings]'); await pg.wait_for_timeout(150)
+        await pg.click('.tab[data-view=settings]'); await pg.click('[data-sec-open=priorites]'); await pg.wait_for_timeout(150)
         row=pg.locator('.dom-row').nth(4)  # projets
         await row.locator('[data-level="85"]').click(); await pg.wait_for_timeout(150)
         w=await pg.evaluate("JSON.parse(localStorage.getItem('cerveau-libre.v1')).profile.domains[4].weight")
@@ -46,7 +46,7 @@ async def main():
         ok('Bouton actif mis à jour', 'on' in (await pg.locator('.dom-row').nth(4).locator('[data-level="85"]').get_attribute('class')))
         await pg.screenshot(path='/tmp/s3-settings.png', full_page=True)
         # taille du texte
-        await pg.click('[data-size=grand]'); ok('Texte grand', await pg.evaluate("document.documentElement.classList.contains('text-grand')"))
+        await pg.click('#setBack'); await pg.click('[data-sec-open=apparence]'); await pg.click('[data-size=grand]'); ok('Texte grand', await pg.evaluate("document.documentElement.classList.contains('text-grand')"))
         await pg.reload(); ok('Taille conservée', await pg.evaluate("document.documentElement.classList.contains('text-grand')"))
         await pg.click('.tab[data-view=matrix]'); await pg.wait_for_timeout(150)
         await pg.screenshot(path='/tmp/s3-matrix-big.png', full_page=True)

@@ -459,5 +459,19 @@ check('type inconnu -> tâche', [s2.tasks[1].kind, s2.tasks[1].start], ['tache',
   check('boîte : réponse bizarre = rien', [C.inboxLines(null), C.inboxLines({ message: 'Bad credentials' })], [[], []]);
 }
 
+// Dates sans année déjà passées (écrit le mardi 29 décembre 2026)
+{
+  const n29 = new Date(2026, 11, 29, 10);
+  const A = (txt) => C.analyze(txt, C.DEFAULT_PROFILE || undefined, n29);
+  const mom = A('ma mère part le 26 décembre et revient le 2 janvier');
+  check('période déjà commencée : le début reste dans le passé', [mom.kind, mom.start, mom.due], ['periode', '2026-12-26', '2027-01-02']);
+  const vac = A('du 26 décembre au 2 janvier vacances');
+  check('« du … au … » déjà commencé', [vac.start, vac.due], ['2026-12-26', '2027-01-02']);
+  check('date passée de 1 jour = en retard, pas l\'an prochain', A('Réviser le partiel le 28 décembre').due, '2026-12-28');
+  check('date passée de 7 jours = encore en retard', A('Rendre le rapport le 22/12').due, '2026-12-22');
+  check('date passée de plus de 7 jours = l\'an prochain', A('Anniversaire de Léa le 15 décembre').due, '2027-12-15');
+  check('période entièrement passée = l\'an prochain', [A('stage du 1er au 5 décembre').start, A('stage du 1er au 5 décembre').due], ['2027-12-01', '2027-12-05']);
+}
+
 console.log(fail ? `\n${fail} échec(s), ${pass} réussi(s)` : `OK : ${pass} tests réussis`);
 process.exit(fail ? 1 : 0);

@@ -155,7 +155,7 @@ async def main():
         await pg.click('.tab[data-view=now]'); await pg.click('#fab'); await pg.fill('#dumpText', 'PowerPoint marketing pour lundi'); await pg.click('#dumpGo'); await pg.wait_for_timeout(300)
         t = await T(); nw = [x for x in t if x['title'].startswith('PowerPoint marketing')][0]
         ok('Nouvelle mission : reprend mes étapes (8, dont le logo)', len(nw.get('steps', [])) == 8 and any('logo' in x['text'] for x in nw['steps']))
-        await pg.click('.tab[data-view=settings]')
+        await pg.click('.tab[data-view=settings]'); await pg.click('[data-sec-open=modeles]')
         ok('Réglages : mes modèles listés', 'Diaporama' in await pg.inner_text('#templates') and 'modifié' in await pg.inner_text('#templates'))
         row = pg.locator('[data-tid=diaporama]')
         await row.locator('summary').click(); await row.locator('[data-tpl-reset]').click(); await pg.wait_for_timeout(150)

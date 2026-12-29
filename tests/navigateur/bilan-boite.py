@@ -73,7 +73,7 @@ async def main():
         ok('Boîte : message « rangés depuis Siri »', 'depuis Siri' in await pg.inner_text('#toast'))
         # pas de doublon si l'issue revient (fermeture ratée) ou à la synchro suivante
         gh['closed'] = []
-        await pg.click('.tab[data-view=settings]'); await pg.click('#syncNow'); await pg.wait_for_timeout(1200)
+        await pg.click('.tab[data-view=settings]'); await pg.click('[data-sec-open=synchro]'); await pg.click('#syncNow'); await pg.wait_for_timeout(1200)
         t = await T()
         ok('Boîte : jamais de doublon', len([x for x in t if x['id'].startswith('inbox-')]) == 2)
         ok('Synchro : le fichier contient les ajouts', 'inbox-7' in (gh['file'] or ''))

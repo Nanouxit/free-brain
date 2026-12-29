@@ -5,8 +5,8 @@ from playwright.async_api import async_playwright
 
 URL = 'http://localhost:8766/index.html'
 results = []
-def ok(name, cond):
-    results.append((name, bool(cond))); print(('✓ ' if cond else '✗ ') + name)
+def ok(name, cond, info=''):
+    results.append((name, bool(cond))); print(('✓ ' if cond else '✗ ') + name + ('' if cond else f'  [{info}]'))
 
 async def main():
     async with async_playwright() as p:
@@ -35,6 +35,8 @@ async def main():
         ok('Tab reste dans la fenêtre ouverte', inside)
         await pg.click('#dumpGo'); await pg.wait_for_timeout(400)
         ok('Après le tri : fenêtre fermée, page libérée', await pg.is_hidden('#dumpSheet') and not await pg.evaluate("document.documentElement.classList.contains('sheet-open')"))
+        tw = (await pg.locator('#toast').bounding_box())['width']
+        ok('Notification longue : utilise la largeur de l\'écran (pas un bandeau étroit)', tw >= 300, tw)
         await pg.click('#fab'); await pg.wait_for_timeout(100)
         ok('Compteur remis à zéro après le tri', (await pg.inner_text('#dumpCount')).strip() == '')
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
@@ -53,14 +55,22 @@ async def main():
         ok('« Effacer la recherche » réaffiche tout', await pg.input_value('#search') == '' and await pg.locator('#allTasks .task').count() >= 2)
         # Thème
         await pg.click('.tab[data-view=settings]')
+        ok('Réglages (mobile) : sommaire de 7 rubriques, aucune carte affichée', await pg.locator('#setNav [data-sec-open]').count() == 7 and await pg.locator('.set-card:visible').count() == 0)
+        ok('Sommaire : état de la synchro visible sans ouvrir', 'Désactivée' in await pg.inner_text('[data-sec-open=synchro]'))
+        await pg.click('[data-sec-open=apparence]')
+        ok('Rubrique ouverte : seulement ses cartes + « ← Réglages »', await pg.locator('.set-card:visible').count() == 2 and await pg.is_visible('#setBack') and await pg.is_hidden('#setNav'))
+        await pg.click('#setBack')
+        ok('« ← Réglages » revient au sommaire', await pg.is_visible('#setNav') and await pg.locator('.set-card:visible').count() == 0)
+        await pg.click('[data-sec-open=apparence]')
         await pg.click('[data-theme-set=dark]'); await pg.wait_for_timeout(150)
         bg = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
         ok('Thème sombre forcé', await pg.get_attribute('html', 'data-theme') == 'dark' and bg == 'rgb(15, 16, 20)')
         await pg.reload(); await pg.wait_for_timeout(200)
         ok('Thème gardé après rechargement', await pg.get_attribute('html', 'data-theme') == 'dark')
-        await pg.click('.tab[data-view=settings]'); await pg.click('[data-theme-set=auto]'); await pg.wait_for_timeout(100)
+        await pg.click('.tab[data-view=settings]'); await pg.click('[data-sec-open=apparence]'); await pg.click('[data-theme-set=auto]'); await pg.wait_for_timeout(100)
         ok('Thème automatique (suit le téléphone)', await pg.get_attribute('html', 'data-theme') is None and await pg.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(247, 247, 245)')
         # Validation en direct
+        await pg.click('#setBack'); await pg.click('[data-sec-open=synchro]')
         await pg.fill('#syncToken', 'abc'); await pg.wait_for_timeout(50)
         ok('Jeton incomplet signalé en direct', await pg.get_attribute('#syncToken', 'aria-invalid') == 'true' and 'github_pat_' in await pg.inner_text('#syncTokenMsg'))
         await pg.fill('#syncRepo', 'cerveau libre data'); await pg.wait_for_timeout(50)
@@ -97,8 +107,10 @@ async def main():
         m = await pg.locator('.now-main').bounding_box(); sd = await pg.locator('.now-side').bounding_box()
         ok('PC : deux colonnes (action et plan | échéances)', sd['x'] > m['x'] + m['width'] - 1 and abs(sd['y'] - m['y']) < 40)
         await pg.click('.tab[data-view=settings]'); await pg.wait_for_timeout(100)
-        cards = await pg.locator('#view-settings > .card').evaluate_all("els => new Set(els.map(e => Math.round(e.getBoundingClientRect().left))).size")
-        ok('PC : réglages sur deux colonnes', cards >= 2)
+        nb = await pg.locator('#setNav').bounding_box(); cb = await pg.locator('.set-card:visible >> nth=0').bounding_box()
+        ok('PC : sommaire à gauche, rubrique « Priorités » à droite', nb['x'] + nb['width'] <= cb['x'] and 'Tes priorités' in await pg.inner_text('.set-card:visible >> nth=0') and await pg.is_hidden('#setBack'))
+        await pg.click('[data-sec-open=ia]')
+        ok('PC : changer de rubrique garde le sommaire', await pg.is_visible('#setNav') and await pg.get_attribute('[data-sec-open=ia]', 'aria-current') == 'true' and await pg.is_visible('#aiKey'))
         await ctx.close()
 
         # ---------- Très petit écran (320 px) : aucun débordement horizontal ----------
@@ -110,6 +122,13 @@ async def main():
             await pg.click(f'.tab[data-view={v}]'); await pg.wait_for_timeout(120)
             w = await pg.evaluate("document.documentElement.scrollWidth")
             if w > 320: over.append((v, w))
+        for sec in ['priorites', 'modeles', 'lieux', 'synchro', 'ia', 'apparence', 'sauvegarde']:
+            await pg.click('.tab[data-view=settings]'); await pg.click(f'[data-sec-open={sec}]'); await pg.wait_for_timeout(80)
+            w = await pg.evaluate("document.documentElement.scrollWidth")
+            if w > 320: over.append((sec, w))
+        await pg.click('.tab[data-view=list]'); await pg.click('[data-amode=month]'); await pg.wait_for_timeout(120)
+        w = await pg.evaluate("document.documentElement.scrollWidth")
+        if w > 320: over.append(('mois', w))
         ok('320 px : aucun écran ne déborde', not over)
         if over: print(over)
         await ctx.close()

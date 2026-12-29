@@ -1,5 +1,15 @@
 # Historique des versions
 
+## Version 11 : calendrier du mois et réglages en rubriques
+
+- **📆 Agenda › Mois** : bascule « Liste | Mois » (retenue d'une fois sur l'autre). Grille du lundi au dimanche ; un point par tâche à la couleur de son quadrant sur téléphone, les titres directement dans les cases sur PC ; les périodes (absence, stage) en bande continue ; les jours passés avec une tâche non faite en rouge. Toucher un jour affiche ses tâches et ses périodes ; « ＋ Ajouter ce jour-là » ouvre la saisie avec la date déjà écrite. La recherche filtre aussi le calendrier.
+- **⚙️ Réglages en rubriques** : sur téléphone, un sommaire de 7 rubriques (Priorités, Modèles, Lieux, Synchro et Siri, IA, Apparence, Sauvegarde) qui montre l'état de chacune sans l'ouvrir (« Synchro : active », « Sauvegarde : jamais faite » en orange…), puis « ← Réglages » pour revenir. Sur PC, le sommaire reste à gauche. Les liens « Activer la synchro » et « Renseigner mes lieux » ouvrent directement la bonne rubrique.
+- **Dates mieux comprises** : une période déjà commencée (« ma mère part le 26 décembre et revient le 2 janvier », écrit le 29) garde son vrai début au lieu d'être repoussée à l'an prochain ; une date sans année passée depuis 7 jours ou moins est considérée comme **en retard**, plus comme l'année suivante.
+- **Notifications** : elles prennent toute la largeur utile sur téléphone (elles s'affichaient en bandeau étroit).
+- **Tests** : 266 tests du moteur, 29 scénarios « calendrier », 36 scénarios « design ».
+
+---
+
 ## Version 10 : refonte complète de l'interface
 
 - **Nouvelle identité « Encre & Iris »** : une seule palette (iris pour l'action, rouge = urgent, ambre = bientôt, vert = fait), espacements sur une grille de 4 px, 4 rayons, 3 ombres. Thème **Auto / Clair / Sombre** dans Réglages › Apparence. Tous les textes atteignent le contraste WCAG AA dans les deux thèmes (vérifié par un test).

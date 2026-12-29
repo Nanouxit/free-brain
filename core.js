@@ -8,6 +8,9 @@
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const fromYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  // Date sans année déjà passée : dans les 7 derniers jours = en retard (on la garde) ; plus loin = l'an prochain
+  const RECENT_PAST_DAYS = 7;
+  const rollYear = (d, today) => (d < today && (today - d) / 86400000 > RECENT_PAST_DAYS ? new Date(d.getFullYear() + 1, d.getMonth(), d.getDate()) : d);
   const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
   const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -121,7 +124,7 @@
     else if ((m = t.match(/\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b(?! ?h)/)) &&+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) {
       let y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : today.getFullYear();
       let d = new Date(y, +m[2] - 1, +m[1]);
-      if (!m[3] && d < today) d = new Date(y + 1, +m[2] - 1, +m[1]);
+      if (!m[3]) d = rollYear(d, today);
       due = d;
     }
     else if ((m = t.match(/\b(1er|\d{1,2}) (janvier|janv|jan|fevrier|fevr|fev|mars|avril|avr|mai|juin|juillet|juil|aout|septembre|sept|sep|octobre|oct|novembre|nov|decembre|dec)\.?\b(?: (\d{4}))?/))) {
@@ -129,7 +132,7 @@
       const mon = MONTHS[m[2]];
       let y = m[3] ? +m[3] : today.getFullYear();
       let d = new Date(y, mon - 1, day);
-      if (!m[3] && d < today) d = new Date(y + 1, mon - 1, day);
+      if (!m[3]) d = rollYear(d, today);
       due = d;
     }
     else if ((m = t.match(/\b(?:le|avant le|pour le|d'ici le|jusqu'au) (1er|\d{1,2})(?=\s*(?:$|[,.;!)]|a\b|au\b|pour\b|avant\b|apres\b|matin|soir|midi|dernier|max|et\b|ou\b|de chaque|de ce mois|du mois|ce mois))/)) && (m[1] === '1er' || (+m[1] >= 1 && +m[1] <= 31))) {
@@ -313,18 +316,18 @@
     if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/))) {
       if (+m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > 31) return null;
       const y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : today.getFullYear();
-      let d = new Date(y, +m[2] - 1, +m[1]);
-      if (!m[3] && d < today) d = new Date(y + 1, +m[2] - 1, +m[1]);
-      return { date: d, explicitYear: !!m[3] };
+      const orig = new Date(y, +m[2] - 1, +m[1]);
+      const d = !m[3] && orig < today ? new Date(y + 1, +m[2] - 1, +m[1]) : orig;
+      return { date: d, orig, explicitYear: !!m[3] };
     }
     if ((m = s.match(new RegExp(`^(1er|\\d{1,2})(?: (${MONTHS_RE})\\.?(?: (\\d{4}))?)?$`)))) {
       const day = m[1] === '1er' ? 1 : +m[1];
       if (day < 1 || day > 31) return null;
       if (!m[2]) return { day };
       const y = m[3] ? +m[3] : today.getFullYear();
-      let d = new Date(y, MONTHS[m[2]] - 1, day);
-      if (!m[3] && d < today) d = new Date(y + 1, MONTHS[m[2]] - 1, day);
-      return { date: d, explicitYear: !!m[3] };
+      const orig = new Date(y, MONTHS[m[2]] - 1, day);
+      const d = !m[3] && orig < today ? new Date(y + 1, MONTHS[m[2]] - 1, day) : orig;
+      return { date: d, orig, explicitYear: !!m[3] };
     }
     return null;
   }
@@ -335,6 +338,8 @@
     let s, e;
     if (a.date && b.date) {
       s = a.date; e = b.date;
+      // Période déjà commencée (« partie le 26 décembre, revient le 2 janvier » écrit le 29) : le début reste dans le passé
+      if (a.orig && a.orig < s && a.orig <= e && e >= today && (e - a.orig) / 86400000 <= 366) s = a.orig;
       if (e < s && !b.explicitYear) { e = new Date(e); let guard = 0; while (e < s && guard++ < 60) e = addDays(e, 7); }
     } else if (!a.date && b.date) {
       e = b.date; s = new Date(e.getFullYear(), e.getMonth(), a.day);

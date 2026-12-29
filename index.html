@@ -97,8 +97,13 @@
     <section id="view-list" class="view">
       <div class="row between agenda-head">
         <input id="search" class="search" type="search" placeholder="Rechercher…" autocomplete="off">
+        <div class="seg" role="group" aria-label="Affichage de l'agenda">
+          <button class="seg-btn" data-amode="list" aria-pressed="true">Liste</button>
+          <button class="seg-btn" data-amode="month" aria-pressed="false">Mois</button>
+        </div>
         <button class="btn" id="allToCal" title="Toutes les échéances et périodes, avec rappels, dans ton calendrier" aria-label="Tout dans mon calendrier">📅<span class="hide-sm"> Tout dans mon calendrier</span></button>
       </div>
+      <div class="month" id="monthCal" hidden></div>
       <ul class="tasks" id="allTasks"></ul>
       <details class="done-box" id="doneBox">
         <summary>Fait (<span id="doneCount">0</span>)</summary>
@@ -110,7 +115,10 @@
 
     <!-- RÉGLAGES -->
     <section id="view-settings" class="view">
-      <div class="card">
+      <nav class="set-nav" id="setNav" aria-label="Rubriques des réglages"></nav>
+      <div class="set-body">
+      <button class="btn ghost sm set-back" id="setBack" hidden>← Réglages</button>
+      <div class="card set-card" data-sec="priorites">
         <h2>Tes priorités</h2>
         <p class="muted">Pour chaque domaine de ta vie, choisis un niveau. C'est tout : l'app juge l'importance de chaque tâche à ta place. Les mots-clés se complètent tout seuls quand tu corriges un classement.</p>
         <div id="domains"></div>
@@ -120,14 +128,14 @@
         </div>
       </div>
 
-      <div class="card" id="tplCard">
+      <div class="card set-card" id="tplCard" data-sec="modeles">
         <h2>Mes modèles d'étapes</h2>
         <p class="muted">Quand une tâche contient un mot déclencheur, ses étapes sont proposées toutes seules dans sa fiche. Adapte-les à ta façon de travailler : tes modèles passent devant ceux de l'appli. Astuce : dans une fiche, « 💾 En faire un modèle » enregistre les étapes d'une vraie mission.</p>
         <div id="templates"></div>
         <button class="btn ghost" id="addTpl">+ Nouveau modèle</button>
       </div>
 
-      <div class="card" id="placesCard">
+      <div class="card set-card" id="placesCard" data-sec="lieux">
         <h2>Mes lieux et trajets</h2>
         <p class="muted">Pour que « Organiser ma journée » calcule l'ordre logique et l'heure de départ. Les 1 270 villes d'Île-de-France et les grandes gares sont connues hors ligne : rien n'est envoyé sur Internet.</p>
         <div id="places"></div>
@@ -146,7 +154,7 @@
         <label class="inline"><input type="checkbox" id="returnHome"> Prévoir le retour à la maison en fin de journée</label>
       </div>
 
-      <div class="card">
+      <div class="card set-card" data-sec="synchro">
         <h2>Synchronisation iPhone ⇄ PC <span class="tag">optionnel · gratuit</span></h2>
         <p class="muted">Tes tâches sont enregistrées dans un fichier de <b>ton</b> dépôt GitHub privé. Voir le guide (README) pour créer le jeton.</p>
         <label>Ton pseudo GitHub <input id="syncOwner" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. Nanouxit" aria-describedby="syncOwnerMsg"></label>
@@ -162,7 +170,7 @@
         <p class="status" id="syncStatus"></p>
       </div>
 
-      <div class="card" id="inboxCard">
+      <div class="card set-card" id="inboxCard" data-sec="synchro">
         <h2>Ajout rapide depuis l'iPhone (Siri) <span class="tag">avec la synchro</span></h2>
         <p class="muted">« Dis Siri, Cerveau Libre », tu dictes, c'est rangé. Le raccourci dépose ta phrase dans la boîte de réception de ton dépôt privé ; l'appli la trie à sa prochaine synchro (ouverture, ou toutes les quelques minutes).</p>
         <p class="status" id="inboxStatus"></p>
@@ -182,7 +190,7 @@
         <div class="row"><button class="btn ghost" id="inboxTest">Tester la boîte de réception</button></div>
       </div>
 
-      <div class="card">
+      <div class="card set-card" data-sec="ia">
         <h2>Tri par IA <span class="tag">optionnel</span></h2>
         <p class="muted">Sans IA, l'app trie avec ses règles (gratuit, hors ligne, à vie). Avec une clé Gemini gratuite, le tri comprend mieux les phrases floues. Si la clé ne marche plus, l'app revient aux règles automatiquement. N'y mets rien de confidentiel : l'offre gratuite de Google peut utiliser les données envoyées.</p>
         <label class="inline"><input type="checkbox" id="aiOn"> Activer le tri IA</label>
@@ -193,7 +201,7 @@
         <p class="status" id="aiStatus"></p>
       </div>
 
-      <div class="card">
+      <div class="card set-card" data-sec="apparence">
         <h2>Apparence et confort de lecture</h2>
         <div class="row" role="group" aria-label="Thème">
           <span class="ctx-label">Thème</span>
@@ -209,17 +217,18 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card set-card" data-sec="apparence">
         <h2>Raccourcis clavier <span class="tag">ordinateur</span></h2>
         <p class="muted"><kbd>N</kbd> vider ma tête · <kbd>1</kbd> Maintenant · <kbd>2</kbd> Agenda · <kbd>3</kbd> Matrice · <kbd>4</kbd> Réglages · <kbd>/</kbd> rechercher · <kbd>F</kbd> mode Focus · <kbd>O</kbd> organiser ma journée · <kbd>Entrée</kbd> ouvrir la fiche d'une tâche · <kbd>E</kbd> la modifier directement · <kbd>B</kbd> briefing vocal · <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> trier · <kbd>Échap</kbd> fermer</p>
       </div>
 
-      <div class="card">
+      <div class="card set-card" data-sec="sauvegarde">
         <h2>Sauvegarde</h2>
         <div class="row">
           <button class="btn ghost" id="exportJson">Exporter (.json)</button>
           <label class="btn ghost file-btn">Importer<input type="file" id="importJson" accept="application/json,.json" hidden></label>
         </div>
+      </div>
       </div>
       <p class="hint center">Cerveau Libre · open source · données stockées sur tes appareils</p>
     </section>
